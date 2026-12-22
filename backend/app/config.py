@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # 프론트엔드 주소(쉼표로 여러 개). 로컬 Vite 기본 주소를 기본값으로 둡니다.
     cors_origins: str = "http://localhost:5173"
 
+    # 팀 전용 도구(/dev/..., 날짜 건너뛰기)를 켤지. 실제 학생이 쓰기 시작하면 false로 바꿉니다.
+    enable_dev_tools: bool = True
+
     @property
     def sqlalchemy_url(self) -> str:
         """SQLAlchemy가 psycopg(3) 드라이버를 쓰도록 주소 앞부분만 바꿉니다."""

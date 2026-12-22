@@ -59,6 +59,8 @@ DB를 최신 테이블 구조로 맞춥니다. 다른 사람이 마이그레이�
 .venv\Scripts\pytest
 ```
 
+API 테스트(`tests/test_lesson_api.py`)는 `.env`의 dev DB에 연결하지만, 테스트마다 한 일을 모두 되돌리므로 dev 데이터는 바뀌지 않습니다. DB에 연결할 수 없으면 API 테스트만 건너뜁니다.
+
 ## 테이블을 바꿀 때
 
 1. `app/models/`의 모델 코드를 고칩니다.
@@ -70,7 +72,10 @@ Neon 콘솔에서 테이블을 직접 고치지 않습니다. 코드와 DB가 �
 
 ## 폴더 구성
 
-- `app/main.py`: 서버 시작점, API 경로
+- `app/main.py`: 서버 시작점. 아래 API 파일들을 묶습니다
+- `app/api/`: API 경로. `students.py`(학생·홈), `lessons.py`(차시), `sessions.py`(수업·판서·설명·수업 끝), `dev.py`(팀 전용 날짜 건너뛰기)
+- `app/schemas.py`: API가 주고받는 JSON 모양 (약속 문서와 같아야 함)
+- `app/clock.py`: 서버의 '오늘' (한국 날짜 + 날짜 건너뛰기)
 - `app/config.py`: `.env` 읽기
 - `app/db.py`: DB 연결과 세션
 - `app/models/content.py`: 콘텐츠 테이블 (시트 1~6)
