@@ -14,6 +14,11 @@ class QuestionType(StrEnum):
     OX = "ox"  # OX
 
 
+class QuestionPurpose(StrEnum):
+    QUIZ = "quiz"  # 쪽지시험 (AI 학생이 풂)
+    BASIC = "basic"  # 기본 문제 (수업 당일 아이가 직접 풂, 쪽지시험에는 안 나옴)
+
+
 class Speaker(StrEnum):
     GUIDE = "guide"  # 안내자
     STUDENT = "student"  # AI 학생

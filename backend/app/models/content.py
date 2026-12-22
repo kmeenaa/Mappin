@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-from app.models.enums import QuestionType, Speaker, enum_type
+from app.models.enums import QuestionPurpose, QuestionType, Speaker, enum_type
 
 SHEET_ID = String(20)
 
@@ -83,6 +83,10 @@ class Question(Base):
     answer: Mapped[str] = mapped_column(Text)  # 정답
     answer_reason: Mapped[str] = mapped_column(Text)  # 정답 이유
     qtype: Mapped[QuestionType] = mapped_column(enum_type(QuestionType, "question_type"))
+    # 용도: 쪽지시험 / 기본 문제. 시트에 칸이 없거나 비어 있으면 쪽지시험
+    purpose: Mapped[QuestionPurpose] = mapped_column(
+        enum_type(QuestionPurpose, "question_purpose"), server_default=QuestionPurpose.QUIZ.value
+    )
     choices: Mapped[dict | None] = mapped_column(JSONB)  # {"ㄱ": "...", "ㄴ": "..."} 객관식만
     hint_template: Mapped[str | None] = mapped_column(Text)  # 힌트 문장 ({단어} 포함 가능)
     hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어

@@ -9,7 +9,15 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
 from app.clock import KST
-from app.models.enums import InputType, QuizStatus, SessionStatus
+from app.models.enums import (
+    AnswerState,
+    ChildMark,
+    InputType,
+    JudgementState,
+    QuestionType,
+    QuizStatus,
+    SessionStatus,
+)
 
 # 시각은 모두 한국 시간으로 내보냅니다. 예: 2026-12-23T10:00:00+09:00
 KstDatetime = Annotated[
@@ -212,3 +220,100 @@ class QuizScheduled(_Out):
 class SessionFinished(BaseModel):
     session: SessionOut
     quiz: QuizScheduled = Field(description="예약된 1일차 쪽지시험")
+
+
+# ── 쪽지시험 ──────────────────────────────────────────
+
+
+class Evidence(BaseModel):
+    kind: Literal["relation", "reason", "wrong"] = Field(
+        description="relation 관계를 말한 부분, reason 이유를 말한 부분, wrong 정답과 반대되는 말"
+    )
+    source: Literal["board", "speech"] = Field(description="board 판서, speech 설명")
+    text: str
+
+
+class MarkIn(BaseModel):
+    mark: ChildMark = Field(description="O: AI 학생의 답이 맞다, X: 틀리다")
+
+
+class MarkResult(BaseModel):
+    """채점 뒤 공개하는 내용."""
+
+    attempt_no: int = Field(description="0 첫 풀이, 1~2 다시 풀기")
+    mark: ChildMark
+    ai_correct: bool = Field(description="AI 학생의 답이 정답과 같은지")
+    mark_correct: bool = Field(description="아이의 채점이 맞았는지")
+    state: AnswerState
+    evidence: list[Evidence] = Field(description="판정의 근거가 된 아이의 말")
+    ai_line: str | None = Field(description="공개 뒤 AI 학생이 하는 고정 문장. 예: 잊음")
+    can_re_explain: bool
+    re_explains_left: int
+    correct_answer: str | None = Field(
+        description="AI 학생이 정답을 말했거나, 다시 설명을 다 쓰거나, 시험이 끝나면 공개"
+    )
+    answer_reason: str | None = Field(description="맞음이 되었거나, 다시 설명을 다 쓰거나, 시험이 끝나면 공개")
+
+
+class QuizItemOut(BaseModel):
+    item_id: int
+    position: int
+    prompt: str
+    qtype: QuestionType
+    choices: dict[str, str] | None
+    attempt_no: int
+    ai_answer: str
+    ai_reason: str
+    result: MarkResult | None = Field(description="이 풀이를 채점했으면 공개 내용, 아니면 null")
+    hint: str | None = Field(description="이 문항에서 본 힌트")
+
+
+class FollowupOut(BaseModel):
+    item_id: int
+    position: int
+    line: str = Field(description="AI 학생이 되묻는 말")
+    answered: bool
+
+
+class QuizOut(BaseModel):
+    quiz_id: int
+    session_id: int
+    lesson_id: str
+    round_no: int
+    due_date: date
+    status: QuizStatus
+    hints_left: int
+    items: list[QuizItemOut]
+    followup: FollowupOut | None
+
+
+class HintOut(BaseModel):
+    hint_no: int
+    text: str
+    hints_left: int
+
+
+class QuizResultItem(BaseModel):
+    item_id: int
+    position: int
+    prompt: str
+    first_state: AnswerState
+    final_state: AnswerState
+    re_explains: int
+    mark_correct: bool | None
+    correct_answer: str
+    answer_reason: str
+
+
+class QuizFinished(BaseModel):
+    quiz_id: int
+    status: QuizStatus
+    items: list[QuizResultItem]
+    all_correct_first_try: bool
+    followup: FollowupOut | None = Field(description="처음부터 다 맞혔을 때 AI 학생이 되묻는 문항")
+    next_quiz: QuizScheduled | None = Field(description="예약된 다음 회차 쪽지시험")
+
+
+class FollowupAnswered(BaseModel):
+    explanation_id: int
+    state: JudgementState | None = Field(description="아이의 답을 판정한 결과. 판정에 실패하면 null")
