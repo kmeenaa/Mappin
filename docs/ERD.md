@@ -1,0 +1,259 @@
+# Mappin ERD (초안, 2026-12-22)
+
+PRD(2026-12-22)와 콘텐츠 시트 「Mappin 단원·문항 데이터 양식」(revision 10)을 기준으로 한 첫 초안입니다.
+DB는 PostgreSQL(Neon)을 가정합니다. 팀 논의 후 바뀔 수 있습니다.
+
+테이블은 두 묶음으로 나뉩니다.
+
+- **콘텐츠 테이블**: 기획팀이 시트에 쓴 내용을 그대로 옮겨 담습니다. 아이가 서비스를 쓰는 동안에는 읽기만 합니다. ID는 시트의 ID(`C1`, `R1`, `Q1`, `M1`)를 그대로 씁니다.
+- **사용 기록 테이블**: 아이가 수업하고 쪽지시험을 보면서 쌓이는 기록입니다. ID는 DB가 자동으로 붙이는 숫자입니다.
+
+```mermaid
+erDiagram
+    %% ---------- 콘텐츠 (시트에서 불러옴) ----------
+    lesson ||--o{ keyword : "핵심 단어"
+    lesson ||--o{ relation : "정답 관계"
+    lesson ||--o{ question : "문항"
+    question ||--o{ question_relation : "필요한 관계"
+    relation ||--o{ question_relation : ""
+    question ||--o{ misconception : "흔한 오개념"
+
+    %% ---------- 사용 기록 ----------
+    student ||--o{ teaching_session : "수업함"
+    lesson ||--o{ teaching_session : ""
+    teaching_session ||--o{ board_snapshot : "판서 저장"
+    teaching_session ||--o{ explanation : "설명"
+    teaching_session ||--o{ quiz : "쪽지시험"
+    quiz_round_config ||--o{ quiz : "회차 규칙"
+    quiz ||--o{ judgement : "판정"
+    question ||--o{ judgement : ""
+    board_snapshot ||--o{ judgement : "판정에 쓴 판서"
+    quiz ||--|{ quiz_item : "5문항"
+    question ||--o{ quiz_item : ""
+    misconception |o--o{ quiz_item : "잊었을 때 쓸 오답"
+    quiz_item ||--|{ quiz_answer : "풀이(첫 풀이 + 다시 풀기)"
+    judgement ||--o{ quiz_answer : "근거 판정"
+    explanation |o--o{ quiz_answer : "다시 설명"
+    quiz_item ||--o{ explanation : "다시 설명 대상"
+    quiz_item ||--o{ hint_use : "힌트"
+    llm_call |o--o{ judgement : "찾는 LLM 호출"
+    llm_call |o--o{ quiz_answer : "말하는 LLM 호출"
+
+    lesson {
+        text id PK "C1"
+        text unit_name "단원명"
+        int lesson_no "차시 번호"
+        text title "차시 제목 (팀용)"
+        text today_question "오늘의 질문"
+        text[] recall_questions "떠올리기 질문 1~3"
+        text standard_code "성취기준 코드"
+        text source_ref "참고한 자료와 쪽"
+        text author "작성자"
+        text memo
+    }
+    keyword {
+        bigint id PK
+        text lesson_id FK
+        text word "핵심 단어 (표준)"
+        text[] aliases "다른 표현"
+        text[] sound_alikes "잘못 들릴 수 있는 말 (STT 보정)"
+        text memo
+    }
+    relation {
+        text id PK "R1"
+        text lesson_id FK
+        text word_a "단어 A"
+        text word_b "단어 B"
+        text relation_text "관계"
+        text reason_text "이유"
+        text line_label_example "선 위의 말 예시"
+    }
+    question {
+        text id PK "Q1"
+        text lesson_id FK
+        text prompt "지문"
+        text answer "정답"
+        text answer_reason "정답 이유"
+        text qtype "객관식 | 단답형 | OX"
+        jsonb choices "선택지 ㄱ~ㄹ (객관식만)"
+        text hint_template "힌트 문장 ({단어} 포함 가능)"
+        text hint_keyword "힌트가 짚을 단어"
+        bool leak_review_1 "누설 검토 1"
+        bool leak_review_2 "누설 검토 2"
+    }
+    question_relation {
+        text question_id PK, FK
+        text relation_id PK, FK
+    }
+    misconception {
+        text id PK "M1"
+        text question_id FK
+        text belief "아이들이 자주 하는 틀린 생각"
+        text wrong_answer "AI 학생의 틀린 답"
+        text wrong_reason "AI 학생이 말할 틀린 이유"
+        text memo
+    }
+    fixed_line {
+        bigint id PK
+        text speaker "안내자 | AI 학생"
+        text situation "상황"
+        text step "단계 (1단계~3단계, -)"
+        text text "문장 ({카드} 등 자리 포함)"
+        text slot_desc "끼워 넣는 값"
+        text prd_ref "PRD 절"
+    }
+
+    student {
+        bigint id PK
+        text nickname
+        int grade "학년"
+        int day_offset "팀용 날짜 건너뛰기 (기본 0)"
+        timestamptz created_at
+    }
+    teaching_session {
+        bigint id PK
+        bigint student_id FK
+        text lesson_id FK "student+lesson 유일"
+        text status "teaching | done"
+        timestamptz started_at
+        timestamptz finished_at "수업 끝난 시각 = 쪽지시험 기준일"
+    }
+    board_snapshot {
+        bigint id PK
+        bigint session_id FK
+        int version "1, 2, 3 ..."
+        jsonb data "카드, 상자, 선(선 위의 말), 카드 메모"
+        timestamptz created_at
+    }
+    explanation {
+        bigint id PK
+        bigint session_id FK
+        bigint quiz_item_id FK "다시 설명일 때만"
+        text purpose "lesson | re_explain | followup"
+        text input_type "text | voice"
+        text raw_text "STT 원문 (음성일 때)"
+        text corrected_text "단어 보정 후"
+        text final_text "아이가 확인한 최종 문장"
+        timestamptz created_at
+    }
+    quiz_round_config {
+        int round_no PK "1, 2, 3"
+        int day_after "1, 7, 30"
+        int question_count "5"
+        numeric forget_rate "이번 주는 0"
+    }
+    quiz {
+        bigint id PK
+        bigint session_id FK
+        int round_no FK "session+round 유일"
+        date due_date "볼 수 있는 날"
+        text status "scheduled | in_progress | done"
+        timestamptz started_at
+        timestamptz finished_at
+    }
+    judgement {
+        bigint id PK
+        bigint quiz_id FK
+        text question_id FK
+        bigint board_snapshot_id FK
+        text trigger "pre_judge | re_explain | followup"
+        text state "correct | confused | unknown | wrong"
+        jsonb evidence "LLM이 인용한 아이의 말"
+        bool quote_verified "인용이 실제로 있는지 규칙 검사 결과"
+        bigint finder_call_id FK
+        timestamptz created_at
+    }
+    quiz_item {
+        bigint id PK
+        bigint quiz_id FK
+        text question_id FK
+        int position "1~5"
+        bool is_forgotten "망각으로 뽑혔는지 (시험 만들 때 정함)"
+        text misconception_id FK "잊었을 때 쓸 오답"
+        bool is_followup "다 맞힌 뒤 되묻는 문항"
+        text final_state "마지막 상태"
+    }
+    quiz_answer {
+        bigint id PK
+        bigint quiz_item_id FK
+        int attempt_no "0 = 첫 풀이, 1~2 = 다시 풀기"
+        bigint judgement_id FK
+        bigint explanation_id FK "다시 풀기일 때 쓴 설명"
+        text state "correct | confused | unknown | wrong | forgotten"
+        text ai_answer "AI 학생의 답"
+        text ai_reason "AI 학생이 말한 이유"
+        bigint speaker_call_id FK
+        bool used_fallback "고정 문장으로 대신했는지"
+        text child_mark "O | X (아이 채점)"
+        bool mark_correct "아이 채점이 맞았는지"
+        timestamptz revealed_at "정답 공개 시각"
+    }
+    hint_use {
+        bigint id PK
+        bigint quiz_item_id FK
+        int hint_no "1~3"
+        text shown_text "실제로 보여 준 문장"
+        timestamptz created_at
+    }
+    llm_call {
+        bigint id PK
+        text role "finder | speaker"
+        text model
+        text prompt_version
+        jsonb request
+        jsonb response
+        int latency_ms
+        text status "ok | timeout | error"
+        int retry_count
+        timestamptz created_at
+    }
+```
+
+## 테이블 설명
+
+### 콘텐츠
+
+`lesson`, `keyword`, `relation`, `question`, `misconception`, `fixed_line`은 시트 1~6과 한 줄씩 대응합니다. 시트의 칸 이름을 영어 컬럼으로 바꾼 것뿐이라, 시트를 CSV로 내려받아 그대로 불러오는 스크립트를 만들면 됩니다.
+
+문항의 "필요한 관계" 칸에는 `R1, R2, R3`처럼 여러 개가 들어가므로 `question_relation`이라는 연결 테이블로 풀었습니다. 문항 하나가 관계 여러 개를 쓰고, 관계 하나가 여러 문항에 쓰이기 때문입니다.
+
+"떠올리기 질문 1~3", "다른 표현", "잘못 들릴 수 있는 말"처럼 개수가 적고 따로 검색할 일이 없는 값은 별도 테이블로 나누지 않고 배열(`text[]`)로 넣었습니다. 객관식 선택지 ㄱ~ㄹ도 같은 이유로 `jsonb` 한 칸에 담습니다(예: `{"ㄱ": "벼 → 개구리 → 뱀", ...}`).
+
+시트 7 "검증 사례"는 DB에 넣지 않고 테스트 코드에서 파일로 읽는 것을 권합니다. 서비스가 쓰는 데이터가 아니라 판정 로직을 시험하는 데이터이기 때문입니다.
+
+### 수업과 판서
+
+`teaching_session`은 "학생 한 명이 차시 하나를 가르친 기록"입니다. PRD에서 1차시 = 1판서이므로 같은 학생·같은 차시 조합은 한 줄만 있게 막습니다. 수업이 끝난 시각(`finished_at`)이 쪽지시험 날짜(1일, 7일, 30일 뒤)를 계산하는 기준이 됩니다.
+
+판서는 카드·상자·선이 자주 바뀌고 프론트(React Flow)가 이미 JSON으로 다루므로, 카드마다 행을 만들지 않고 `board_snapshot.data`에 JSON 통째로 저장합니다. 저장할 때마다 새 버전을 쌓아 두면 "판서와 말이 다르면 나중 것을 따른다"(PRD 4-1)를 판단할 때 시간 순서를 알 수 있고, 어떤 판서로 판정했는지도 남길 수 있습니다.
+
+`explanation`은 아이의 설명을 통째로 저장합니다(PRD: 줄마다 쪼개지 않음). 음성이면 STT 원문, 단어 보정 후 문장, 아이가 확인한 최종 문장을 모두 남기고 음성 파일은 저장하지 않습니다. 수업 중 설명인지, 쪽지시험에서 틀린 문항을 다시 설명한 것인지는 `purpose`와 `quiz_item_id`로 구분합니다.
+
+### 쪽지시험
+
+흐름은 이렇습니다. 쪽지시험을 시작하면 그 차시의 문항 전체(10~15개)를 먼저 판정해서 `judgement`에 한 줄씩 쌓습니다. 그중 5문항을 골라 `quiz_item`을 만들고(가르친 문항 1개 이상 포함), 망각으로 틀리게 할 문항도 이때 정해서 `is_forgotten`과 `misconception_id`에 적어 둡니다. 이렇게 시험을 만들 때 정해 두어야 새로고침해도 결과가 바뀌지 않습니다.
+
+`quiz_answer`는 AI 학생이 한 문항을 푼 한 번의 기록입니다. 첫 풀이가 `attempt_no = 0`, 아이가 다시 설명하고 다시 풀 때마다 1, 2가 됩니다(최대 2회). 한 줄에 AI의 답과 이유, 그 근거가 된 판정, 아이의 O/X 채점이 같이 들어갑니다. 문항의 최종 상태는 편의상 `quiz_item.final_state`에도 복사해 둡니다.
+
+`judgement.state`에는 "잊음"이 없고 `quiz_answer.state`에만 있습니다. 잊음은 LLM 판정 결과가 아니라 망각 규칙이 정하는 것이기 때문입니다.
+
+회차별 규칙(며칠 뒤, 몇 문항, 망각률)은 코드에 박지 않고 `quiz_round_config`에 둡니다. 이번 주에는 1회차만 쓰고 망각률은 0으로 둡니다.
+
+### LLM 호출 기록
+
+찾는 LLM(인용 찾기)과 말하는 LLM(AI 학생 대사) 호출을 모두 `llm_call`에 남깁니다. 모델 이름, 프롬프트 버전, 입력·출력, 걸린 시간, 실패 여부가 들어가서 ML 담당이 PRD 8장 평가를 할 때 그대로 쓸 수 있습니다. 시간 초과로 고정 문장을 대신 썼으면 `quiz_answer.used_fallback`이 참이 됩니다.
+
+### 날짜 건너뛰기
+
+팀 시연용 날짜 건너뛰기는 `student.day_offset`으로 처리합니다. 서버의 "오늘" 함수가 실제 날짜에 이 값을 더해서 돌려주므로, 시연 계정만 하루 뒤로 보내 1일차 쪽지시험을 바로 볼 수 있습니다.
+
+## 이번 주에는 넣지 않은 것
+
+친구, 꽃밭·나무, 주간 계획, 보호자 동의, 질문받기(Q1), 2·3회차 쪽지시험 화면은 테이블을 만들지 않았습니다. 2·3회차와 망각은 `quiz_round_config`와 `quiz_item.is_forgotten` 자리만 만들어 두었으므로 나중에 테이블을 바꾸지 않고 켤 수 있습니다.
+
+## 팀과 정해야 ERD가 바뀌는 것
+
+1. **로그인 방식**: 보호자 계정이 있으면 `guardian` 테이블이 생기고 `student`가 그 아래로 들어갑니다. 지금은 닉네임만 있는 학생으로 두었습니다.
+2. **문항 유형**: 한 가지로 통일되면 `qtype`과 `choices`를 정리할 수 있습니다.
+3. **고정 문장을 찾는 키**: 시트 6에는 백엔드가 문장을 찾을 고유 코드 칸이 없습니다. 지금은 `상황 + 단계`로 찾지만, 기획팀에 `코드` 칸(예: `board_stuck_1`)을 하나 추가해 달라고 요청하는 것이 안전합니다.
+4. **관계의 단어 A·B**: 지금은 글자 그대로 저장합니다. `keyword`를 가리키게(외래 키) 만들 수도 있지만, 시트에서 단어 철자가 조금만 달라도 불러오기가 실패하므로 이번 주에는 글자로 두고 불러올 때 검사만 합니다.
