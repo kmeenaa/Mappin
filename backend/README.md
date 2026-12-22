@@ -49,6 +49,16 @@ DB를 최신 테이블 구조로 맞춥니다. 다른 사람이 마이그레이�
 
 칸은 첫 줄의 이름으로 찾습니다. 그래서 칸 순서를 바꾸거나 새 칸을 추가해도 되지만, 칸 이름을 바꾸면 `app/content_import/reader.py`의 `SHEET_COLUMNS`도 같이 고쳐야 합니다.
 
+## 판정 규칙 확인 (시트 7 검증 사례)
+
+기획팀이 시트 7을 고치면, 엑셀을 내려받아 판정 결과가 기대 상태와 같은지 확인합니다. DB는 쓰지 않습니다.
+
+```powershell
+.venv\Scripts\python -m app.judging.check_cases "<내려받은 xlsx 경로>"
+```
+
+다른 사례가 있으면 관계마다 어떻게 판정됐는지 보여 줍니다. 지금은 가짜 찾는 LLM(단어 맞추기)을 쓰므로, 결과가 다르면 규칙 문제인지 가짜 LLM의 한계인지 먼저 봅니다. 확인이 끝나면 `tests/judging_data.py`의 사례도 시트에 맞춰 고칩니다.
+
 ## 테스트
 
 ```powershell
@@ -75,6 +85,7 @@ Neon 콘솔에서 테이블을 직접 고치지 않습니다. 코드와 DB가 �
 - `app/main.py`: 서버 시작점. 아래 API 파일들을 묶습니다
 - `app/api/`: API 경로. `students.py`(학생·홈), `lessons.py`(차시), `sessions.py`(수업·판서·설명·수업 끝), `dev.py`(팀 전용 날짜 건너뛰기)
 - `app/schemas.py`: API가 주고받는 JSON 모양 (약속 문서와 같아야 함)
+- `app/judging/`: 판정. 판서·설명 → 문장 목록 → 찾는 LLM(지금은 가짜) → 인용 검사 → 상태 규칙 → 저장
 - `app/clock.py`: 서버의 '오늘' (한국 날짜 + 날짜 건너뛰기)
 - `app/config.py`: `.env` 읽기
 - `app/db.py`: DB 연결과 세션
