@@ -1,8 +1,9 @@
 """DB 연결(engine)과 세션, 모든 테이블 모델의 부모 클래스(Base)."""
 
 from collections.abc import Iterator
+from functools import lru_cache
 
-from sqlalchemy import MetaData, create_engine
+from sqlalchemy import Engine, MetaData, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -21,14 +22,23 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-# pool_pre_ping: Neon DB가 잠들었다 깨어나도 끊긴 연결을 다시 잡습니다.
-engine = create_engine(get_settings().sqlalchemy_url, pool_pre_ping=True)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+@lru_cache
+def get_engine() -> Engine:
+    """DB 연결은 처음 쓸 때 만듭니다. 그래서 DB가 필요 없는 코드(시트 검사 등)는 .env 없이도 돌아갑니다.
+
+    pool_pre_ping: Neon DB가 잠들었다 깨어나도 끊긴 연결을 다시 잡습니다.
+    """
+    return create_engine(get_settings().sqlalchemy_url, pool_pre_ping=True)
+
+
+@lru_cache
+def get_sessionmaker() -> sessionmaker[Session]:
+    return sessionmaker(bind=get_engine(), autoflush=False, expire_on_commit=False)
 
 
 def get_db() -> Iterator[Session]:
     """API 함수에서 Depends(get_db)로 받아 쓰는 DB 세션. 요청이 끝나면 닫힙니다."""
-    db = SessionLocal()
+    db = get_sessionmaker()()
     try:
         yield db
     finally:
