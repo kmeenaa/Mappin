@@ -1,0 +1,22 @@
+# Render Blueprint: backend FastAPI server on the free plan.
+# Setup steps are in docs/DEPLOY.md.
+services:
+  - type: web
+    runtime: python
+    name: mappin-api
+    plan: free
+    region: singapore          # same region as the Neon DB
+    rootDir: backend
+    branch: main
+    autoDeployTrigger: commit  # redeploy whenever main changes
+    buildCommand: pip install -r requirements.txt
+    # Free plan has no pre-deploy command, so apply migrations right before starting.
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DATABASE_URL
+        sync: false            # entered by hand in the Render dashboard (contains the password)
+      - key: CORS_ORIGINS
+        value: http://localhost:5173
