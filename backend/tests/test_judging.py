@@ -1,0 +1,324 @@
+"""판정 테스트: 시트 7 검증 사례, 인용 검사, 상태 규칙, 판서 문장, 찾는 LLM 호출, DB 저장."""
+
+import asyncio
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.judging.cases import KOREAN, STATE_NAMES, parse_lines, run_cases
+from app.judging.finder import call_finder
+from app.judging.quotes import locate
+from app.judging.rules import RelationStatus, evaluate, question_state, relation_status
+from app.judging.service import FinderUnavailable, judge_question
+from app.judging.statements import Statement, board_statements, board_texts, in_order
+from app.models import (
+    BoardSnapshot,
+    Explanation,
+    Judgement,
+    Keyword,
+    LlmCall,
+    Question,
+    QuestionRelation,
+    Quiz,
+    Relation,
+    Student,
+    TeachingSession,
+)
+from app.models.enums import (
+    ExplanationPurpose,
+    InputType,
+    JudgementState,
+    JudgementTrigger,
+    LlmCallStatus,
+    QuestionType,
+)
+from tests.judging_data import C1, R, SHEET7_CASES
+
+T0 = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+TERMS = C1.keyword_terms
+
+
+def _stmts(*texts: str) -> list[Statement]:
+    return [Statement(f"e{i}", "speech", t) for i, t in enumerate(texts, start=1)]
+
+
+def _q(sid: str, text: str) -> dict:
+    return {"statement_id": sid, "text": text}
+
+
+# ── 시트 7 검증 사례 ─────────────────────────────────────
+
+SHEET7_RESULTS = {r.case.id: r for r in asyncio.run(run_cases(SHEET7_CASES, C1))}
+
+
+@pytest.mark.parametrize("case_id", [c.id for c in SHEET7_CASES])
+def test_sheet7_case(case_id):
+    result = SHEET7_RESULTS[case_id]
+    assert not result.skipped, result.note
+    assert result.got == result.expected, (
+        f"{case_id}: 기대 {KOREAN[result.expected]}, 결과 {KOREAN[result.got]} "
+        f"{[(r.relation_id, r.status.value) for r in result.evaluation.relations]}"
+    )
+
+
+def test_sheet7_evidence_matches_sheet():
+    """V1: 근거로 인용한 말이 시트의 '근거가 될 아이의 말'과 같은 문장들."""
+    evidence = SHEET7_RESULTS["V1"].evaluation.evidence()
+    quoted = {e["text"] for e in evidence if e["kind"] == "relation" and e["statement_id"].startswith("e")}
+    assert quoted == {
+        "메뚜기는 스스로 양분을 못 만들어서 벼 잎을 먹어",
+        "개구리도 양분을 못 만드니까 메뚜기를 잡아먹고",
+        "뱀도 양분을 못 만들어서 개구리를 잡아먹어",
+    }
+
+
+def test_state_names_cover_judgement_states():
+    assert set(STATE_NAMES.values()) == set(JudgementState)
+
+
+# ── 인용 검사 ──────────────────────────────────────────
+
+
+def test_quote_ignores_spacing_and_punctuation():
+    statements = _stmts("메뚜기는 스스로 양분을 못 만들어서, 벼 잎을 먹어!")
+    found = locate(_q("e1", "메뚜기는스스로 양분을 못만들어서 벼 잎을 먹어"), statements)
+    assert found is not None and found.statement_id == "e1"
+
+
+def test_quote_must_exist_in_childs_words():
+    statements = _stmts("메뚜기는 벼를 먹어.")
+    assert locate(_q("e1", "메뚜기는 양분을 못 만들어서 벼를 먹어"), statements) is None
+    assert locate(_q("e1", "   "), statements) is None
+    assert locate("메뚜기는 벼를 먹어", statements) is None  # 모양이 틀린 인용
+
+
+def test_quote_with_wrong_statement_id_is_found_elsewhere():
+    statements = _stmts("벼는 생산자야.", "메뚜기는 벼를 먹어.")
+    found = locate(_q("e1", "메뚜기는 벼를 먹어"), statements)
+    assert found is not None and found.statement_id == "e2" and found.pos[0] == 1
+
+
+def test_fabricated_quote_is_dropped_and_flagged():
+    statements = _stmts("메뚜기는 벼를 먹어.")
+    output = {
+        "relations": [
+            {
+                "relation_id": "R1",
+                "relation_quote": _q("e1", "메뚜기는 벼를 먹어"),
+                "reason_quote": _q("e1", "메뚜기는 양분을 못 만들어서"),  # 아이가 하지 않은 말
+                "wrong_quote": None,
+            }
+        ]
+    }
+    evaluation = evaluate(output, [R["R1"]], statements, TERMS)
+    assert evaluation.state == JudgementState.CONFUSED
+    assert evaluation.quote_verified is False
+    assert evaluation.relations[0].rejected == ["reason"]
+
+
+def test_word_list_is_not_a_relation():
+    statements = _stmts("벼, 메뚜기.")
+    output = {"relations": [{"relation_id": "R1", "relation_quote": _q("e1", "벼, 메뚜기")}]}
+    evaluation = evaluate(output, [R["R1"]], statements, TERMS)
+    assert evaluation.state == JudgementState.UNKNOWN
+    assert evaluation.quote_verified is True  # 지어낸 말은 아니므로
+
+
+@pytest.mark.parametrize("output", [None, "엉뚱한 답", {}, {"relations": "x"}, {"relations": [{"relation_id": "R9"}]}])
+def test_broken_finder_output_counts_as_nothing_found(output):
+    evaluation = evaluate(output, [R["R1"]], _stmts("메뚜기는 벼를 먹어."), TERMS)
+    assert evaluation.state == JudgementState.UNKNOWN
+
+
+# ── 상태 규칙 ──────────────────────────────────────────
+
+
+def test_later_statement_wins():
+    statements = _stmts("개구리가 벼를 먹어.", "메뚜기가 벼를 먹어.", "개구리가 벼를 먹어.")
+    first_wrong = locate(_q("e1", "개구리가 벼를 먹어"), statements[:1])
+    relation = locate(_q("e2", "메뚜기가 벼를 먹어"), statements)
+    last_wrong = locate(_q("e3", "개구리가 벼를 먹어"), statements)
+    reason = relation
+    assert relation_status(relation, reason, first_wrong) == RelationStatus.CORRECT  # 고쳐 말함
+    assert relation_status(relation, reason, last_wrong) == RelationStatus.WRONG  # 다시 틀리게 말함
+    assert relation_status(None, None, first_wrong) == RelationStatus.WRONG
+    assert relation_status(relation, None, None) == RelationStatus.NO_REASON
+    assert relation_status(None, None, None) == RelationStatus.MISSING
+
+
+def test_question_state_priority():
+    S = RelationStatus
+    assert question_state([S.CORRECT, S.CORRECT]) == JudgementState.CORRECT
+    assert question_state([S.CORRECT, S.NO_REASON]) == JudgementState.CONFUSED
+    assert question_state([S.NO_REASON, S.MISSING]) == JudgementState.UNKNOWN
+    assert question_state([S.MISSING, S.WRONG]) == JudgementState.WRONG
+    with pytest.raises(ValueError):
+        question_state([])
+
+
+def test_box_and_memo_teach_a_relation():
+    """Q3(벼는 생산자): 상자에 넣고 메모로 이유를 쓰면 맞음."""
+    board = {
+        "cards": [{"id": "c1", "text": "벼", "memo": "햇빛으로 양분을 만들어", "x": 0, "y": 0}],
+        "boxes": [{"id": "b1", "name": "생산자", "card_ids": ["c1"], "x": 0, "y": 0, "w": 1, "h": 1}],
+        "lines": [],
+    }
+    statements = board_statements([(board, T0)])
+    finder = C1.finder()
+    request = {
+        "question": {"id": "Q3", "prompt": ""},
+        "relations": [R["R5"].as_finder_input()],
+        "statements": [{"id": s.id, "source": s.source, "text": s.text} for s in statements],
+    }
+    evaluation = evaluate(asyncio.run(finder(request)), [R["R5"]], statements, TERMS)
+    assert evaluation.state == JudgementState.CORRECT
+
+
+# ── 판서 → 문장 ─────────────────────────────────────────
+
+BOARD = {
+    "cards": [
+        {"id": "c1", "text": "벼", "memo": "햇빛으로 양분을 만들어", "x": 0, "y": 0},
+        {"id": "c2", "text": "메뚜기", "memo": None, "x": 1, "y": 0},
+    ],
+    "boxes": [{"id": "b1", "name": "생산자", "card_ids": ["c1"], "x": 0, "y": 0, "w": 1, "h": 1}],
+    "lines": [
+        {"id": "l1", "from": "c1", "to": "c2", "label": "먹혀요"},
+        {"id": "l2", "from": "b1", "to": "c2", "label": None},
+    ],
+}
+
+
+def test_board_texts():
+    assert board_texts(BOARD) == [
+        "벼 -먹혀요-> 메뚜기",
+        "생산자 -> 메뚜기",
+        "벼 카드는 생산자 상자에 있음",
+        "벼: 햇빛으로 양분을 만들어",
+    ]
+
+
+def test_moving_a_card_keeps_when_a_line_was_drawn():
+    moved = {**BOARD, "cards": [{**BOARD["cards"][0], "x": 50}, BOARD["cards"][1]]}
+    statements = board_statements([(BOARD, T0), (moved, T0 + timedelta(minutes=5))])
+    assert {s.text: s.at for s in statements}["벼 -먹혀요-> 메뚜기"] == T0
+
+
+def test_redrawn_line_gets_new_time():
+    no_line = {**BOARD, "lines": BOARD["lines"][1:]}
+    t2 = T0 + timedelta(minutes=10)
+    statements = board_statements([(BOARD, T0), (no_line, T0 + timedelta(minutes=5)), (BOARD, t2)])
+    assert {s.text: s.at for s in statements}["벼 -먹혀요-> 메뚜기"] == t2
+
+
+def test_statements_in_time_order():
+    later = Statement("e1", "speech", "나중 설명", T0 + timedelta(minutes=1))
+    board = Statement("b1", "board", "판서", T0)
+    earlier = Statement("e2", "speech", "같은 시각 설명", T0)
+    assert [s.id for s in in_order([later, earlier, board])] == ["b1", "e2", "e1"]
+
+
+# ── 찾는 LLM 부르기 ────────────────────────────────────
+
+
+def test_call_finder_retries_then_succeeds():
+    calls = []
+
+    async def flaky(request):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("잠깐 오류")
+        return {"relations": []}
+
+    call = asyncio.run(call_finder(flaky, {}, timeout=1, retries=1))
+    assert call.status == LlmCallStatus.OK and call.retry_count == 1
+
+
+def test_call_finder_times_out():
+    async def slow(request):
+        await asyncio.sleep(1)
+        return {}
+
+    call = asyncio.run(call_finder(slow, {}, timeout=0.05, retries=1))
+    assert call.response is None and call.status == LlmCallStatus.TIMEOUT and call.retry_count == 1
+
+
+# ── DB까지: 판정하고 저장 ────────────────────────────────
+
+
+@pytest.fixture
+def taught(db, lesson):
+    """TEST_C1에 Q1과 같은 내용을 넣고, 학생이 V1처럼 가르친 수업 + 1일차 시험."""
+    for word, aliases in C1.word_terms.items():
+        db.add(Keyword(lesson_id=lesson.id, word=word, aliases=aliases, sound_alikes=[]))
+    for rid in ("R1", "R2", "R3"):
+        r = R[rid]
+        db.add(Relation(id=f"T{rid}", lesson_id=lesson.id, word_a=r.word_a, word_b=r.word_b,
+                        relation_text=r.relation, reason_text=r.reason))
+    db.add(Question(id="TQ1", lesson_id=lesson.id, prompt="벼가 만든 양분은 어떤 순서로 뱀까지 전해질까?",
+                    answer="ㄴ", answer_reason="먹고 먹히는 순서", qtype=QuestionType.MULTIPLE_CHOICE,
+                    choices={"ㄱ": "벼 → 개구리 → 뱀", "ㄴ": "벼 → 메뚜기 → 개구리 → 뱀"}))
+    db.flush()
+    db.add_all([QuestionRelation(question_id="TQ1", relation_id=f"TR{i}") for i in (1, 2, 3)])
+    student = Student(nickname="민지", grade=5, day_offset=0)
+    db.add(student)
+    db.flush()
+    session = TeachingSession(student_id=student.id, lesson_id=lesson.id)
+    db.add(session)
+    db.flush()
+    db.add(BoardSnapshot(session_id=session.id, version=1, data=parse_lines(SHEET7_CASES[0].lines)))
+    db.add(Explanation(session_id=session.id, purpose=ExplanationPurpose.LESSON, input_type=InputType.TEXT,
+                       final_text=SHEET7_CASES[0].explanation))
+    quiz = Quiz(session_id=session.id, round_no=1, due_date=date(2026, 12, 23))
+    db.add(quiz)
+    db.flush()
+    return session, quiz
+
+
+def test_judge_question_saves_judgement_and_llm_call(db, taught):
+    session, quiz = taught
+    judgement = asyncio.run(
+        judge_question(db, quiz_id=quiz.id, session_id=session.id, question_id="TQ1",
+                       trigger=JudgementTrigger.PRE_JUDGE)
+    )
+    assert judgement.state == JudgementState.CORRECT
+    assert judgement.quote_verified is True
+    assert judgement.board_snapshot_id is not None
+    assert {e["relation_id"] for e in judgement.evidence} == {"TR1", "TR2", "TR3"}
+
+    call = db.get(LlmCall, judgement.finder_call_id)
+    assert call.status == LlmCallStatus.OK and call.model == "keyword-fake"
+    assert [r["id"] for r in call.request["relations"]] == ["TR1", "TR2", "TR3"]
+    assert call.request["statements"][0]["source"] == "board"
+
+
+def test_forgotten_reexplain_uses_only_that_explanation(db, taught):
+    session, quiz = taught
+    redo = Explanation(session_id=session.id, purpose=ExplanationPurpose.RE_EXPLAIN,
+                       input_type=InputType.TEXT, final_text="벼는 개구리가 바로 먹어.")
+    db.add(redo)
+    db.flush()
+    judgement = asyncio.run(
+        judge_question(db, quiz_id=quiz.id, session_id=session.id, question_id="TQ1",
+                       trigger=JudgementTrigger.RE_EXPLAIN, only_explanation_ids=[redo.id])
+    )
+    assert judgement.state == JudgementState.WRONG
+    assert judgement.board_snapshot_id is None
+
+
+def test_finder_failure_is_logged(db, taught):
+    session, quiz = taught
+
+    async def broken(request):
+        raise RuntimeError("모델 서버 오류")
+
+    with pytest.raises(FinderUnavailable) as info:
+        asyncio.run(
+            judge_question(db, quiz_id=quiz.id, session_id=session.id, question_id="TQ1",
+                           trigger=JudgementTrigger.PRE_JUDGE, finder=broken)
+        )
+    call = db.get(LlmCall, info.value.llm_call_id)
+    assert call.status == LlmCallStatus.ERROR and call.retry_count == 1
+    assert "모델 서버 오류" in call.response["error"]
+    assert db.scalar(select(Judgement).where(Judgement.quiz_id == quiz.id)) is None
