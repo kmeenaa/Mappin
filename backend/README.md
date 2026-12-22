@@ -69,7 +69,7 @@ DB를 최신 테이블 구조로 맞춥니다. 다른 사람이 마이그레이�
 .venv\Scripts\pytest
 ```
 
-API 테스트(`tests/test_lesson_api.py`)는 `.env`의 dev DB에 연결하지만, 테스트마다 한 일을 모두 되돌리므로 dev 데이터는 바뀌지 않습니다. DB에 연결할 수 없으면 API 테스트만 건너뜁니다.
+API 테스트(`tests/test_lesson_api.py`, `tests/test_quiz_api.py`)는 `.env`의 dev DB에 연결하지만, 테스트마다 한 일을 모두 되돌리므로 dev 데이터는 바뀌지 않습니다. DB에 연결할 수 없으면 API 테스트만 건너뜁니다.
 
 ## 테이블을 바꿀 때
 
@@ -83,9 +83,11 @@ Neon 콘솔에서 테이블을 직접 고치지 않습니다. 코드와 DB가 �
 ## 폴더 구성
 
 - `app/main.py`: 서버 시작점. 아래 API 파일들을 묶습니다
-- `app/api/`: API 경로. `students.py`(학생·홈), `lessons.py`(차시), `sessions.py`(수업·판서·설명·수업 끝), `dev.py`(팀 전용 날짜 건너뛰기)
+- `app/api/`: API 경로. `students.py`(학생·홈), `lessons.py`(차시), `sessions.py`(수업·판서·설명·수업 끝), `quizzes.py`(쪽지시험: 시작·채점·힌트·다시 설명·끝·되묻기), `dev.py`(팀 전용 날짜 건너뛰기)
 - `app/schemas.py`: API가 주고받는 JSON 모양 (약속 문서와 같아야 함)
 - `app/judging/`: 판정. 판서·설명 → 문장 목록 → 찾는 LLM(지금은 가짜) → 인용 검사 → 상태 규칙 → 저장
+- `app/quiz/`: 쪽지시험 문항 고르기·잊음 고르기(`picking.py`), AI 학생의 답과 이유(`speaker.py`, 지금은 고정 문장 대사), 쓸 LLM 함수(`llms.py`, ML 함수가 오면 여기서 바꿈)
+- `app/korean.py`: 고정 문장의 {단어} 자리 채우기와 조사(과/와, 은/는) 맞추기
 - `app/clock.py`: 서버의 '오늘' (한국 날짜 + 날짜 건너뛰기)
 - `app/config.py`: `.env` 읽기
 - `app/db.py`: DB 연결과 세션
