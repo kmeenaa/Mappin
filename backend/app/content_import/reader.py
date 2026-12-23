@@ -58,6 +58,7 @@ SHEET_COLUMNS: dict[str, dict[str, str]] = {
         "힌트 문장": "hint_template",
         "힌트가 짚을 단어": "hint_keyword",
         "용도": "purpose",
+        "개념 설명": "concept_explanation",
     },
     "5 흔한 오개념": {
         "오개념ID": "id",
@@ -75,6 +76,12 @@ SHEET_COLUMNS: dict[str, dict[str, str]] = {
         "끼워 넣는 값": "slot_desc",
         "PRD": "prd_ref",
     },
+}
+
+
+# 없어도 되는 칸 (기획팀이 아직 만들지 않았을 수 있는 칸). 없으면 모든 줄에서 빈 값으로 읽습니다.
+OPTIONAL_COLUMNS: dict[str, set[str]] = {
+    "4 문항": {"개념 설명"},
 }
 
 
@@ -121,7 +128,8 @@ def read_workbook(path: str | Path) -> dict[str, list[Row]]:
         header = next(rows, None) or ()
         header_index = {_norm_header(h): i for i, h in enumerate(header) if h is not None}
 
-        missing_cols = [col for col in columns if col not in header_index]
+        optional = OPTIONAL_COLUMNS.get(sheet_name, set())
+        missing_cols = [col for col in columns if col not in header_index and col not in optional]
         if missing_cols:
             raise SheetFormatError(
                 f"[{sheet_name}] 탭 첫 줄에 이 칸이 없습니다: {', '.join(missing_cols)}"
@@ -131,7 +139,7 @@ def read_workbook(path: str | Path) -> dict[str, list[Row]]:
         parsed: list[Row] = []
         for row_no, cells in enumerate(rows, start=2):
             values = {
-                field: _clean(cells[header_index[col]]) if header_index[col] < len(cells) else None
+                field: _clean(cells[header_index[col]]) if header_index.get(col, len(cells)) < len(cells) else None
                 for col, field in columns.items()
             }
             if all(v is None for v in values.values()):

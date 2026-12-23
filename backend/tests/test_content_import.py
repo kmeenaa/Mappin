@@ -9,7 +9,7 @@ from tests.example_workbook import build_workbook, example_data
 
 Q_COLS = {name: i for i, name in enumerate([
     "id", "lesson_id", "prompt", "answer", "answer_reason", "relation_ids", "qtype",
-    "1", "2", "3", "4", "hint", "hint_keyword", "purpose",
+    "1", "2", "3", "4", "hint", "hint_keyword", "purpose", "concept",
 ])}
 
 
@@ -44,8 +44,9 @@ def test_example_passes_and_is_converted(tmp_path):
     assert q3["answer"] == "O"
     assert [q["purpose"] for q in b.questions] == [QuestionPurpose.QUIZ] * 3 + [QuestionPurpose.BASIC]
     assert {(r["question_id"], r["relation_id"]) for r in b.question_relations} == {
-        ("Q1", "R1"), ("Q1", "R2"), ("Q1", "R3"), ("Q2", "R2"), ("Q3", "R5"),
-    }  # Q4는 기본 문제라 관계가 '-'
+        ("Q1", "R1"), ("Q1", "R2"), ("Q1", "R3"), ("Q2", "R2"), ("Q3", "R5"), ("Q4", "R6"),
+    }
+    assert q1["concept_explanation"].startswith("식물이 만든 양분은") and q2["concept_explanation"] is None
     assert [m["wrong_answer"] for m in b.misconceptions[:2]] == ["1", "3"]
     assert b.fixed_lines[3]["speaker"] == Speaker.STUDENT
     assert b.skipped_lessons == []
@@ -70,10 +71,26 @@ def test_example_lesson_is_skipped_with_all_its_rows(tmp_path):
     assert messages(result.errors) == ["차시가 하나도 없습니다."]
 
 
-def test_quiz_question_needs_relations_but_basic_does_not(tmp_path):
-    data = example_data()
-    data["4 문항"][1][Q_COLS["relation_ids"]] = "-"
-    assert any("필요한 관계" in m for m in messages(run(tmp_path, data).errors))
+def test_every_question_needs_relations(tmp_path):
+    # 쪽지 시험도 기본 문제도 AI 학생이 풀기 때문에 '필요한 관계'가 있어야 합니다.
+    for row in (1, 3):  # Q2 쪽지 시험, Q4 기본 문제
+        data = example_data()
+        data["4 문항"][row][Q_COLS["relation_ids"]] = "-"
+        assert any("필요한 관계" in m for m in messages(run(tmp_path, data).errors))
+
+
+def test_concept_explanation_column_is_optional(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "sheet.xlsx"
+    build_workbook(example_data(), path)
+    wb = load_workbook(path)
+    ws = wb["4 문항"]
+    ws.delete_cols(Q_COLS["concept"] + 1)  # 기획팀이 아직 '개념 설명' 칸을 만들지 않은 시트
+    wb.save(path)
+    rows = read_workbook(path)["4 문항"]
+    assert all(r.values["concept_explanation"] is None for r in rows)
+    assert all(r.values["purpose"] for r in rows)  # 다른 칸은 그대로 읽힘
 
 
 def test_unknown_purpose_is_an_error(tmp_path):

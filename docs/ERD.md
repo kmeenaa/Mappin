@@ -80,6 +80,7 @@ erDiagram
         jsonb choices "선택지 1~4 (객관식만)"
         text hint_template "힌트 문장 ({단어} 포함 가능)"
         text hint_keyword "힌트가 짚을 단어"
+        text concept_explanation "개념 설명 (힌트 2단계)"
     }
     question_relation {
         text question_id PK, FK
@@ -137,7 +138,7 @@ erDiagram
         timestamptz created_at
     }
     quiz_round_config {
-        int round_no PK "1, 2, 3"
+        int round_no PK "0 기본 문제, 1~3 쪽지시험"
         int day_after "1, 7, 30"
         int question_count "5"
         numeric forget_rate "이번 주는 0"
@@ -191,7 +192,7 @@ erDiagram
     hint_use {
         bigint id PK
         bigint quiz_item_id FK
-        int hint_no "1~3"
+        int hint_no "1 판서 다시 보기, 2 개념 설명"
         text shown_text "실제로 보여 준 문장"
         timestamptz created_at
     }
@@ -237,7 +238,7 @@ erDiagram
 
 `judgement.state`에는 "잊음"이 없고 `quiz_answer.state`에만 있습니다. 잊음은 LLM 판정 결과가 아니라 망각 규칙이 정하는 것이기 때문입니다.
 
-회차별 규칙(며칠 뒤, 몇 문항, 망각률)은 코드에 박지 않고 `quiz_round_config`에 둡니다. 이번 주에는 1회차만 쓰고 망각률은 0으로 둡니다.
+회차별 규칙(며칠 뒤, 몇 문항, 망각률)은 코드에 박지 않고 `quiz_round_config`에 둡니다. 0회차는 수업 날 바로 푸는 기본 문제 3개(아이가 채점)이고, 1~3회차는 1일·7일·30일 뒤 쪽지시험(채점된 채로 나감)입니다. 두 시험 모두 `quiz` 테이블에 담고 `round_no`로 구분합니다. 힌트는 다시 설명할 문항에서만 보며, 1단계 판서 다시 보기(`hint_template`) 다음에 2단계 개념 설명(`concept_explanation`)이 열립니다. 이번 주에는 1회차만 쓰고 망각률은 0으로 둡니다.
 
 ### LLM 호출 기록
 

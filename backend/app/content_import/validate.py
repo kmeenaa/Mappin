@@ -351,9 +351,9 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
                 ok = False
 
         rel_ids = _split_ids(v["relation_ids"])
-        if purpose == QuestionPurpose.QUIZ and not rel_ids:
-            # 쪽지시험은 아이가 이 관계를 가르쳤는지로 AI 학생을 판정합니다. 기본 문제는 아이가 직접 풀어서 없어도 됩니다.
-            c.error(row.where(), "쪽지 시험 문항인데 '필요한 관계 (관계ID)'가 비어 있습니다.")
+        if not rel_ids:
+            # 쪽지 시험도 기본 문제도 AI 학생이 풉니다. 아이가 이 관계를 가르쳤는지로 AI 학생의 답이 정해집니다.
+            c.error(row.where(), "'필요한 관계 (관계ID)'가 비어 있습니다. AI 학생이 풀려면 관계가 있어야 합니다.")
             ok = False
         for rel_id in rel_ids:
             if rel_id not in relation_lesson:
@@ -395,6 +395,7 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
             "choices": choices or None,
             "hint_template": hint,
             "hint_keyword": hint_keyword,
+            "concept_explanation": _text(v["concept_explanation"]),
         })
         b.question_relations.extend({"question_id": q_id, "relation_id": r} for r in rel_ids)
 
@@ -492,6 +493,10 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
             n = counts[kind]
             if n < low or (high is not None and n > high):
                 c.warn(f"[{lid}]", f"{label}{_ig(label)} {n}개입니다. 권장 분량은 {text}입니다.")
+        no_concept = [q["id"] for q in b.questions if q["lesson_id"] == lid and not q["concept_explanation"]]
+        if no_concept:
+            c.warn(f"[{lid}]", f"'개념 설명'(힌트 2단계)이 빈 문항이 {len(no_concept)}개입니다. "
+                               "다시 설명할 때 아이가 1단계 힌트까지만 볼 수 있습니다.")
 
         # 아이가 먼저 말하기 전에는 핵심 단어를 쓰지 않습니다 (시트 '0 안내' 7행).
         spoken = [("오늘의 질문", lesson["today_question"])]

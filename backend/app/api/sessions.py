@@ -12,6 +12,7 @@ from app.clock import now_kst, today_for
 from app.db import get_db
 from app.models import BoardSnapshot, Explanation, Quiz, QuizRoundConfig, TeachingSession
 from app.models.enums import ExplanationPurpose, SessionStatus
+from app.quiz.rounds import BASIC_ROUND, FIRST_ROUND
 from app.schemas import (
     Board,
     BoardOut,
@@ -27,7 +28,6 @@ from app.schemas import (
 
 router = APIRouter(prefix="/sessions", tags=["수업"])
 
-FIRST_ROUND = 1
 
 
 def _find_session(db: Session, student_id: int, lesson_id: str) -> TeachingSession | None:
@@ -139,7 +139,10 @@ def add_explanation(
 
 @router.post("/{session_id}/finish", response_model=SessionFinished)
 def finish_session(session_id: int, db: Session = Depends(get_db)) -> SessionFinished:
-    """수업을 끝내고 1일차 쪽지시험을 예약합니다. 이미 끝난 수업이면 예약된 시험을 그대로 돌려줍니다."""
+    """수업을 끝내고 오늘 풀 기본 문제(0회차)와 1일차 쪽지시험을 만듭니다.
+
+    이미 끝난 수업이면 만들어 둔 시험을 그대로 돌려줍니다.
+    """
     session = get_session(db, session_id, lock=True)
 
     if session.status != SessionStatus.DONE:
@@ -152,28 +155,23 @@ def finish_session(session_id: int, db: Session = Depends(get_db)) -> SessionFin
         if not taught:
             raise HTTPException(409, "아직 판서나 설명이 없어서 수업을 끝낼 수 없습니다.")
 
-        config = db.get(QuizRoundConfig, FIRST_ROUND)
-        if config is None:
-            raise HTTPException(500, "쪽지시험 회차 설정(quiz_round_config)이 없습니다.")
-        student = get_student(db, session.student_id)
-        quiz = Quiz(
-            session_id=session_id,
-            round_no=FIRST_ROUND,
-            due_date=today_for(student.day_offset) + timedelta(days=config.day_after),
-        )
+        today = today_for(get_student(db, session.student_id).day_offset)
+        for round_no in (BASIC_ROUND, FIRST_ROUND):
+            config = db.get(QuizRoundConfig, round_no)
+            if config is None:
+                raise HTTPException(500, f"시험 회차 설정(quiz_round_config)에 {round_no}회차가 없습니다.")
+            db.add(Quiz(session_id=session_id, round_no=round_no, due_date=today + timedelta(days=config.day_after)))
         session.status = SessionStatus.DONE
         session.finished_at = now_kst()
-        db.add(quiz)
         db.commit()
-        db.refresh(quiz)
-    else:
-        quiz = db.scalar(
-            select(Quiz).where(Quiz.session_id == session_id, Quiz.round_no == FIRST_ROUND)
-        )
-        if quiz is None:
-            raise HTTPException(500, "끝난 수업인데 1일차 쪽지시험이 없습니다.")
 
+    quizzes = {q.round_no: q for q in db.scalars(select(Quiz).where(Quiz.session_id == session_id))}
+    if FIRST_ROUND not in quizzes:
+        raise HTTPException(500, "끝난 수업인데 1일차 쪽지시험이 없습니다.")
+    basic = quizzes.get(BASIC_ROUND)
     return SessionFinished(
-        session=SessionOut.model_validate(session), quiz=QuizScheduled.model_validate(quiz)
+        session=SessionOut.model_validate(session),
+        basic_quiz=QuizScheduled.model_validate(basic) if basic else None,
+        quiz=QuizScheduled.model_validate(quizzes[FIRST_ROUND]),
     )
 
