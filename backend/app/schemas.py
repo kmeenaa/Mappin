@@ -6,9 +6,10 @@ FastAPI가 이 모양으로 요청을 검사하고, /docs 화면에도 그대로
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, computed_field, model_validator
 
 from app.clock import KST
+from app.quiz.rounds import QuizKind, quiz_kind
 from app.models.enums import (
     AnswerState,
     ChildMark,
@@ -62,6 +63,11 @@ class HomeQuiz(BaseModel):
     due_date: date
     status: QuizStatus
     is_overdue: bool = Field(description="볼 날짜가 지났는데 아직 안 본 시험")
+
+    @computed_field(description="basic: 수업 날 기본 문제(아이가 채점), quiz: 쪽지시험(채점된 채로 나감)")
+    @property
+    def kind(self) -> QuizKind:
+        return quiz_kind(self.round_no)
 
 
 class HomeOut(BaseModel):
@@ -212,13 +218,21 @@ class SessionDetail(BaseModel):
 
 class QuizScheduled(_Out):
     id: int
-    round_no: int
+    round_no: int = Field(description="0 수업 날 기본 문제, 1~3 쪽지시험")
     due_date: date
     status: QuizStatus
+
+    @computed_field(description="basic: 수업 날 기본 문제(아이가 채점), quiz: 쪽지시험(채점된 채로 나감)")
+    @property
+    def kind(self) -> QuizKind:
+        return quiz_kind(self.round_no)
 
 
 class SessionFinished(BaseModel):
     session: SessionOut
+    basic_quiz: QuizScheduled | None = Field(
+        description="바로 풀 기본 문제. POST /quizzes/{id}/start로 시작합니다. 이 기능 전에 끝난 수업은 null"
+    )
     quiz: QuizScheduled = Field(description="예약된 1일차 쪽지시험")
 
 
@@ -238,19 +252,19 @@ class MarkIn(BaseModel):
 
 
 class MarkResult(BaseModel):
-    """채점 뒤 공개하는 내용."""
+    """채점 결과. 기본 문제는 아이가 채점한 뒤, 쪽지시험은 처음부터 공개합니다."""
 
     attempt_no: int = Field(description="0 첫 풀이, 1~2 다시 풀기")
-    mark: ChildMark
+    mark: ChildMark | None = Field(description="아이의 채점. 쪽지시험은 자동 채점이라 null")
     ai_correct: bool = Field(description="AI 학생의 답이 정답과 같은지")
-    mark_correct: bool = Field(description="아이의 채점이 맞았는지")
+    mark_correct: bool | None = Field(description="아이의 채점이 맞았는지. 쪽지시험은 null")
     state: AnswerState
     evidence: list[Evidence] = Field(description="판정의 근거가 된 아이의 말")
     ai_line: str | None = Field(description="공개 뒤 AI 학생이 하는 고정 문장. 예: 잊음")
-    can_re_explain: bool
+    can_re_explain: bool = Field(description="맞음이 아니면(모름·헷갈림·틀림·잊음) 다시 설명할 수 있음")
     re_explains_left: int
     correct_answer: str | None = Field(
-        description="AI 학생이 정답을 말했거나, 다시 설명을 다 쓰거나, 시험이 끝나면 공개"
+        description="AI 학생이 정답을 말했거나, 다시 설명이 끝났거나(맞음이 되었거나 다 씀), 시험이 끝나면 공개"
     )
     answer_reason: str | None = Field(description="맞음이 되었거나, 다시 설명을 다 쓰거나, 시험이 끝나면 공개")
 
@@ -264,8 +278,12 @@ class QuizItemOut(BaseModel):
     attempt_no: int
     ai_answer: str
     ai_reason: str
-    result: MarkResult | None = Field(description="이 풀이를 채점했으면 공개 내용, 아니면 null")
-    hint: str | None = Field(description="이 문항에서 본 힌트")
+    result: MarkResult | None = Field(
+        description="채점 결과. 쪽지시험은 항상 있고, 기본 문제는 아이가 이 풀이를 채점하기 전에는 null"
+    )
+    hints: list["HintShown"] = Field(description="이 문항에서 본 힌트 (단계 순서)")
+    can_hint: bool = Field(description="지금 다음 단계 힌트를 열 수 있는지 (다시 설명할 문항에서만)")
+    hint_steps: int = Field(description="이 문항의 힌트 단계 수. 1 = 판서 다시 보기만, 2 = 개념 설명까지")
 
 
 class FollowupOut(BaseModel):
@@ -282,15 +300,26 @@ class QuizOut(BaseModel):
     round_no: int
     due_date: date
     status: QuizStatus
-    hints_left: int
     items: list[QuizItemOut]
     followup: FollowupOut | None
 
+    @computed_field(description="basic: 수업 날 기본 문제(아이가 채점), quiz: 쪽지시험(채점된 채로 나감)")
+    @property
+    def kind(self) -> QuizKind:
+        return quiz_kind(self.round_no)
 
-class HintOut(BaseModel):
-    hint_no: int
+
+class HintIn(BaseModel):
+    step: Literal[1, 2] = Field(description="1 판서 다시 보기, 2 개념 설명 (1을 본 뒤에 열림)")
+
+
+class HintShown(BaseModel):
+    step: int = Field(description="1 판서 다시 보기, 2 개념 설명")
     text: str
-    hints_left: int
+
+
+class HintOut(HintShown):
+    hints_left: int = Field(description="이 문항에서 아직 열지 않은 힌트 단계 수")
 
 
 class QuizResultItem(BaseModel):
@@ -300,7 +329,7 @@ class QuizResultItem(BaseModel):
     first_state: AnswerState
     final_state: AnswerState
     re_explains: int
-    mark_correct: bool | None
+    mark_correct: bool | None = Field(description="아이 채점이 맞았는지. 쪽지시험은 null")
     correct_answer: str
     answer_reason: str
 

@@ -123,7 +123,7 @@ def test_explanations(client, lesson):
     assert listed[1]["raw_text"].startswith("매뚜기")
 
 
-def test_finish_schedules_day1_quiz(client, lesson):
+def test_finish_makes_basic_set_and_day1_quiz(client, lesson):
     student = _student(client)
     sid = _session(client, student["id"]).json()["id"]
 
@@ -139,6 +139,10 @@ def test_finish_schedules_day1_quiz(client, lesson):
     assert body["quiz"]["round_no"] == 1
     assert body["quiz"]["status"] == "scheduled"
     assert date.fromisoformat(body["quiz"]["due_date"]) == now_kst().date() + timedelta(days=1)
+    assert body["quiz"]["kind"] == "quiz"
+    # 오늘 바로 풀 기본 문제(0회차)
+    assert body["basic_quiz"]["round_no"] == 0 and body["basic_quiz"]["kind"] == "basic"
+    assert date.fromisoformat(body["basic_quiz"]["due_date"]) == now_kst().date()
 
     # 다시 눌러도 같은 시험을 돌려줍니다.
     assert client.post(f"/sessions/{sid}/finish").json()["quiz"]["id"] == body["quiz"]["id"]
@@ -154,7 +158,8 @@ def test_home_and_skip_days(client, lesson):
     student = _student(client)
     sid = _session(client, student["id"]).json()["id"]
     client.post(f"/sessions/{sid}/explanations", json={"input_type": "text", "final_text": "벼는 생산자"})
-    quiz_id = client.post(f"/sessions/{sid}/finish").json()["quiz"]["id"]
+    finished = client.post(f"/sessions/{sid}/finish").json()
+    quiz_id, basic_id = finished["quiz"]["id"], finished["basic_quiz"]["id"]
 
     home = client.get(f"/students/{student['id']}/home").json()
     mine = next(item for item in home["lessons"] if item["id"] == "TEST_C1")
@@ -165,16 +170,20 @@ def test_home_and_skip_days(client, lesson):
         "session_id": sid,
         "status": "done",
     }
-    assert home["due_quizzes"] == []  # 내일 볼 시험
+    # 오늘은 기본 문제만, 쪽지시험은 내일
+    assert [(q["quiz_id"], q["kind"]) for q in home["due_quizzes"]] == [(basic_id, "basic")]
 
     skipped = client.post(f"/dev/students/{student['id']}/skip-days", json={"days": 1})
     assert date.fromisoformat(skipped.json()["today"]) == now_kst().date() + timedelta(days=1)
     due = client.get(f"/students/{student['id']}/home").json()["due_quizzes"]
-    assert [(q["quiz_id"], q["lesson_id"], q["is_overdue"]) for q in due] == [(quiz_id, "TEST_C1", False)]
+    assert [(q["quiz_id"], q["lesson_id"], q["is_overdue"]) for q in due] == [
+        (basic_id, "TEST_C1", True),  # 어제 안 푼 기본 문제
+        (quiz_id, "TEST_C1", False),
+    ]
 
     client.post(f"/dev/students/{student['id']}/skip-days", json={"days": 2})
     due = client.get(f"/students/{student['id']}/home").json()["due_quizzes"]
-    assert due[0]["is_overdue"] is True
+    assert all(q["is_overdue"] for q in due)
 
     # 다른 학생의 오늘은 그대로입니다.
     other = _student(client, "준호")

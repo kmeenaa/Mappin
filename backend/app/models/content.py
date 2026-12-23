@@ -92,6 +92,8 @@ class Question(Base):
     choices: Mapped[dict | None] = mapped_column(JSONB)  # {"1": "...", "2": "..."} 객관식만
     hint_template: Mapped[str | None] = mapped_column(Text)  # 힌트 문장 ({단어} 포함 가능)
     hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어 (표준 단어)
+    # 힌트 2단계: 개념을 다시 설명해 주는 글. 1단계(hint_template, 판서 다시 보기)를 본 뒤에 열립니다.
+    concept_explanation: Mapped[str | None] = mapped_column(Text)
 
 
 class QuestionRelation(Base):

@@ -1,11 +1,14 @@
-"""쪽지시험 API 테스트: 시작 → 채점 → 힌트 → 다시 설명 → 끝 → 되묻기, 그리고 망각과 LLM 실패.
+"""기본 문제·쪽지시험 API 테스트.
+
+기본 문제(0회차): 시작 → 아이 채점 → 다시 설명 → 끝
+쪽지시험(1회차~): 시작하면 채점돼 있음 → 다시 설명과 2단계 힌트 → 끝 → 되묻기, 그리고 망각과 LLM 실패
 
 가르친 내용(아래 TEACH_*)으로 정해지는 상태:
   TQ1 (TR1 벼-메뚜기)          → 맞음    (판서 선 + 설명에 이유까지)
   TQ2 (TR2 메뚜기-개구리)      → 헷갈림  (판서 선만 있고 이유 없음)
   TQ3 (TR3 개구리-뱀)          → 모름    (가르치지 않음)
   TQ4 (TR1 + TR2)              → 헷갈림
-  TB1 (기본 문제), TN1 (필요한 관계 없음) → 쪽지시험에 나오지 않음
+  TB1 (기본 문제)는 쪽지시험에, TQ1~4는 기본 문제 시험에 나오지 않음. TN1 (필요한 관계 없음)은 어디에도 안 나옴
 """
 
 import random
@@ -111,15 +114,36 @@ def quiz_setup(db, lesson):
 
 @pytest.fixture
 def quiz_id(client, quiz_setup):
+    """수업을 끝내고 받은 1일차 쪽지시험(자동 채점) id"""
     student, session = quiz_setup
     res = client.post(f"/sessions/{session.id}/finish")
     assert res.status_code == 200, res.text
     return res.json()["quiz"]["id"]
 
 
+@pytest.fixture
+def basic_id(client, db, quiz_setup):
+    """TQ1~TQ4를 기본 문제로 바꾸고 수업을 끝내서 받은 기본 문제(아이가 채점) id"""
+    _, session = quiz_setup
+    for qid in ("TQ1", "TQ2", "TQ3", "TQ4"):
+        db.get(Question, qid).purpose = QuestionPurpose.BASIC
+    db.get(Question, "TB1").purpose = QuestionPurpose.QUIZ
+    db.get(QuizRoundConfig, 0).question_count = 5  # 테스트가 끝나면 되돌아감
+    db.flush()
+    res = client.post(f"/sessions/{session.id}/finish")
+    assert res.status_code == 200, res.text
+    return res.json()["basic_quiz"]["id"]
+
+
 def _start(client, student_id: int, quiz_id: int) -> dict:
     client.post(f"/dev/students/{student_id}/skip-days", json={"days": 1})
     res = client.post(f"/quizzes/{quiz_id}/start")
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def _start_basic(client, basic_id: int) -> dict:
+    res = client.post(f"/quizzes/{basic_id}/start")
     assert res.status_code == 200, res.text
     return res.json()
 
@@ -130,53 +154,62 @@ def _by_question(quiz: dict) -> dict[str, dict]:
 
 
 def _only(db, *qids: str) -> None:
-    """나머지 쪽지시험 문항을 기본 문제로 바꿔, 시험에 qids만 나오게 합니다."""
+    """나머지 쪽지시험 문항을 기본 문제로 바꿔, 쪽지시험에 qids만 나오게 합니다."""
     for qid in ("TQ1", "TQ2", "TQ3", "TQ4"):
         if qid not in qids:
             db.get(Question, qid).purpose = QuestionPurpose.BASIC
     db.flush()
 
 
-# ── 시작 ──────────────────────────────────────────────
+# ── 수업 끝: 기본 문제와 쪽지시험 ─────────────────────────
 
 
-def test_start_judges_everything_and_hides_answers(client, db, quiz_setup, quiz_id):
-    student, _ = quiz_setup
-    early = client.post(f"/quizzes/{quiz_id}/start")
-    assert early.status_code == 409 and "부터 볼 수 있는" in early.json()["detail"]
+def test_finish_session_makes_basic_set_and_first_quiz(client, db, quiz_setup):
+    student, session = quiz_setup
+    body = client.post(f"/sessions/{session.id}/finish").json()
+    basic, quiz = body["basic_quiz"], body["quiz"]
+    assert basic["round_no"] == 0 and basic["kind"] == "basic" and basic["status"] == "scheduled"
+    assert quiz["round_no"] == 1 and quiz["kind"] == "quiz"
+    assert date.fromisoformat(quiz["due_date"]) == date.fromisoformat(basic["due_date"]) + timedelta(days=1)
+    assert client.post(f"/sessions/{session.id}/finish").json() == body  # 다시 불러도 같음
 
-    quiz = _start(client, student.id, quiz_id)
-    assert quiz["status"] == "in_progress" and quiz["hints_left"] == 3
+    home = client.get(f"/students/{student.id}/home").json()
+    assert [(q["quiz_id"], q["kind"]) for q in home["due_quizzes"]] == [(basic["id"], "basic")]  # 오늘은 기본 문제만
+
+
+# ── 기본 문제: AI 학생이 풀고 아이가 채점 ─────────────────
+
+
+def test_basic_start_hides_results_until_marked(client, db, quiz_setup, basic_id):
+    quiz = _start_basic(client, basic_id)  # 수업 날 바로 풀 수 있음
+    assert quiz["kind"] == "basic" and quiz["status"] == "in_progress"
     items = _by_question(quiz)
-    assert set(items) == {"TQ1", "TQ2", "TQ3", "TQ4"}  # 기본 문제와 관계 없는 문항은 빠짐
+    assert set(items) == {"TQ1", "TQ2", "TQ3", "TQ4"}  # 쪽지 시험 문항(TB1)과 관계 없는 문항은 빠짐
     assert sorted(i["position"] for i in quiz["items"]) == [1, 2, 3, 4]
     for item in quiz["items"]:
-        assert item["result"] is None and "state" not in item and "correct_answer" not in item
+        assert item["result"] is None and item["can_hint"] is False
 
     # 가짜 말하기: 맞음·헷갈림은 정답, 모름은 "모르겠어요"
     assert items["TQ1"]["ai_answer"] == "O" and TEACH_SPEECH.rstrip(".") in items["TQ1"]["ai_reason"]
     assert items["TQ2"]["ai_answer"] == "2" and "모르겠어요" in items["TQ2"]["ai_reason"]
     assert items["TQ3"]["ai_answer"] == "모르겠어요"
 
-    states = {j.question_id: j.state for j in db.scalars(select(Judgement).where(Judgement.quiz_id == quiz_id))}
+    states = {j.question_id: j.state for j in db.scalars(select(Judgement).where(Judgement.quiz_id == basic_id))}
     assert states == {"TQ1": JudgementState.CORRECT, "TQ2": JudgementState.CONFUSED,
                       "TQ3": JudgementState.UNKNOWN, "TQ4": JudgementState.CONFUSED}
 
-    again = client.post(f"/quizzes/{quiz_id}/start").json()
+    again = client.post(f"/quizzes/{basic_id}/start").json()
     assert [i["item_id"] for i in again["items"]] == [i["item_id"] for i in quiz["items"]]
-    assert client.get(f"/quizzes/{quiz_id}").json()["items"] == quiz["items"]
+    assert client.get(f"/quizzes/{basic_id}").json()["items"] == quiz["items"]
     assert client.post("/quizzes/999999999/start").status_code == 404
 
 
-# ── 채점 ──────────────────────────────────────────────
-
-
-def test_mark_reveals_state_and_evidence(client, quiz_setup, quiz_id):
-    student, _ = quiz_setup
-    items = _by_question(_start(client, student.id, quiz_id))
+def test_basic_mark_reveals_state_and_evidence(client, basic_id):
+    items = _by_question(_start_basic(client, basic_id))
 
     correct = client.post(f"/quiz-items/{items['TQ1']['item_id']}/mark", json={"mark": "O"}).json()
     assert correct["state"] == "correct" and correct["ai_correct"] and correct["mark_correct"]
+    assert correct["mark"] == "O"
     assert correct["correct_answer"] == "O" and correct["answer_reason"] == "TQ1 정답 이유"
     assert correct["can_re_explain"] is False and correct["ai_line"] is None
     assert {"kind": "reason", "source": "speech", "text": TEACH_SPEECH.rstrip(".")} in correct["evidence"]
@@ -184,7 +217,7 @@ def test_mark_reveals_state_and_evidence(client, quiz_setup, quiz_id):
 
     unknown = client.post(f"/quiz-items/{items['TQ3']['item_id']}/mark", json={"mark": "O"}).json()
     assert unknown["state"] == "unknown" and not unknown["ai_correct"] and not unknown["mark_correct"]
-    assert unknown["correct_answer"] is None and unknown["answer_reason"] is None  # 아직 정답을 숨김
+    assert unknown["correct_answer"] is None and unknown["answer_reason"] is None  # 다시 설명이 끝날 때까지 숨김
     assert unknown["can_re_explain"] and unknown["re_explains_left"] == 2
 
     confused = client.post(f"/quiz-items/{items['TQ2']['item_id']}/mark", json={"mark": "O"}).json()
@@ -195,20 +228,18 @@ def test_mark_reveals_state_and_evidence(client, quiz_setup, quiz_id):
     assert client.post(f"/quiz-items/{items['TQ4']['item_id']}/mark", json={"mark": "V"}).status_code == 422
 
 
-# ── 다시 설명 ─────────────────────────────────────────
-
-
-def test_re_explain_fixes_an_unknown_item(client, db, quiz_setup, quiz_id):
-    student, _ = quiz_setup
-    item_id = _by_question(_start(client, student.id, quiz_id))["TQ3"]["item_id"]
+def test_basic_re_explain_after_marking(client, db, basic_id):
+    item_id = _by_question(_start_basic(client, basic_id))["TQ3"]["item_id"]
     redo = _text("뱀도 양분을 못 만들어서 개구리를 잡아먹어.")
 
     assert client.post(f"/quiz-items/{item_id}/re-explain", json=redo).status_code == 409  # 채점 먼저
+    assert client.post(f"/quiz-items/{item_id}/hints", json={"step": 1}).status_code == 409  # 힌트도 채점 뒤
     client.post(f"/quiz-items/{item_id}/mark", json={"mark": "X"})
+    assert client.post(f"/quiz-items/{item_id}/hints", json={"step": 1}).status_code == 200
     res = client.post(f"/quiz-items/{item_id}/re-explain", json=redo)
     assert res.status_code == 200, res.text
     item = res.json()
-    assert item["attempt_no"] == 1 and item["ai_answer"] == "뱀" and item["result"] is None
+    assert item["attempt_no"] == 1 and item["ai_answer"] == "뱀" and item["result"] is None  # 새 풀이는 다시 채점
 
     result = client.post(f"/quiz-items/{item_id}/mark", json={"mark": "O"}).json()
     assert result["state"] == "correct" and result["correct_answer"] == "뱀"
@@ -220,9 +251,8 @@ def test_re_explain_fixes_an_unknown_item(client, db, quiz_setup, quiz_id):
     assert sorted(triggers) == sorted([JudgementTrigger.PRE_JUDGE, JudgementTrigger.RE_EXPLAIN])
 
 
-def test_re_explain_limit_then_answer_revealed(client, quiz_setup, quiz_id):
-    student, _ = quiz_setup
-    item_id = _by_question(_start(client, student.id, quiz_id))["TQ2"]["item_id"]
+def test_basic_re_explain_limit_then_answer_revealed(client, basic_id):
+    item_id = _by_question(_start_basic(client, basic_id))["TQ2"]["item_id"]
     for attempt in (1, 2):
         client.post(f"/quiz-items/{item_id}/mark", json={"mark": "O"})
         res = client.post(f"/quiz-items/{item_id}/re-explain", json=_text("음 잘 모르겠어"))
@@ -234,59 +264,83 @@ def test_re_explain_limit_then_answer_revealed(client, quiz_setup, quiz_id):
     assert res.status_code == 409 and "2번까지" in res.json()["detail"]
 
 
-# ── 힌트 ──────────────────────────────────────────────
-
-
-def test_hints(client, quiz_setup, quiz_id):
-    student, _ = quiz_setup
-    items = _by_question(_start(client, student.id, quiz_id))
-
-    first = client.post(f"/quiz-items/{items['TQ3']['item_id']}/hints").json()
-    assert first == {"hint_no": 1, "text": "개구리와 이어진 선을 다시 볼래?", "hints_left": 2}
-    again = client.post(f"/quiz-items/{items['TQ3']['item_id']}/hints").json()
-    assert again == first  # 같은 문항은 횟수가 줄지 않음
-
-    no_card = client.post(f"/quiz-items/{items['TQ1']['item_id']}/hints").json()
-    assert no_card["text"] == "판서를 처음부터 천천히 다시 따라가 볼래?"  # 뱀 카드가 없으니 단어를 넣지 않음
-    client.post(f"/quiz-items/{items['TQ2']['item_id']}/hints")
-    over = client.post(f"/quiz-items/{items['TQ4']['item_id']}/hints")
-    assert over.status_code == 409 and "3번까지" in over.json()["detail"]
-    assert client.get(f"/quizzes/{quiz_id}").json()["hints_left"] == 0
-
-
-# ── 끝과 되묻기 ───────────────────────────────────────
-
-
-def test_finish_summarises_and_schedules_next_round(client, db, quiz_setup, quiz_id):
-    student, _ = quiz_setup
-    quiz = _start(client, student.id, quiz_id)
-    items = _by_question(quiz)
+def test_basic_finish_needs_every_mark(client, quiz_id, basic_id):
+    items = _by_question(_start_basic(client, basic_id))
     client.post(f"/quiz-items/{items['TQ1']['item_id']}/mark", json={"mark": "O"})
-
-    early = client.post(f"/quizzes/{quiz_id}/finish")
+    early = client.post(f"/quizzes/{basic_id}/finish")
     assert early.status_code == 409 and "채점하지 않은" in early.json()["detail"]
     for qid in ("TQ2", "TQ3", "TQ4"):
         client.post(f"/quiz-items/{items[qid]['item_id']}/mark", json={"mark": "X"})
 
+    body = client.post(f"/quizzes/{basic_id}/finish").json()
+    assert body["status"] == "done"
+    marks = {r["prompt"]: r["mark_correct"] for r in body["items"]}
+    assert marks[PROMPTS["TQ1"]] is True and marks[PROMPTS["TQ2"]] is False  # TQ2는 AI가 맞혔는데 X
+    assert body["next_quiz"]["id"] == quiz_id  # 다음은 이미 예약된 1일차 쪽지시험
+
+
+# ── 쪽지시험: 채점된 채로 나감 ────────────────────────────
+
+
+def test_quiz_arrives_graded(client, db, quiz_setup, quiz_id):
+    student, _ = quiz_setup
+    early = client.post(f"/quizzes/{quiz_id}/start")
+    assert early.status_code == 409 and "부터 볼 수 있는" in early.json()["detail"]
+
+    quiz = _start(client, student.id, quiz_id)
+    assert quiz["kind"] == "quiz"
+    items = _by_question(quiz)
+    assert set(items) == {"TQ1", "TQ2", "TQ3", "TQ4"}  # 기본 문제(TB1)와 관계 없는 문항은 빠짐
+
+    correct = items["TQ1"]["result"]
+    assert correct["state"] == "correct" and correct["mark"] is None and correct["mark_correct"] is None
+    assert correct["correct_answer"] == "O" and correct["answer_reason"] == "TQ1 정답 이유"
+    assert correct["can_re_explain"] is False and items["TQ1"]["can_hint"] is False
+
+    unknown = items["TQ3"]["result"]
+    assert unknown["state"] == "unknown" and unknown["can_re_explain"] and items["TQ3"]["can_hint"]
+    assert unknown["correct_answer"] is None and unknown["answer_reason"] is None  # 다시 설명이 끝날 때까지 숨김
+
+    confused = items["TQ2"]["result"]
+    assert confused["state"] == "confused" and confused["correct_answer"] == "2" and confused["answer_reason"] is None
+
+    res = client.post(f"/quiz-items/{items['TQ1']['item_id']}/mark", json={"mark": "O"})
+    assert res.status_code == 409 and "기본 문제" in res.json()["detail"]
+    assert client.get(f"/quizzes/{quiz_id}").json()["items"] == quiz["items"]
+
+
+def test_quiz_re_explain_without_marking(client, quiz_setup, quiz_id):
+    student, _ = quiz_setup
+    item_id = _by_question(_start(client, student.id, quiz_id))["TQ3"]["item_id"]
+    item = client.post(f"/quiz-items/{item_id}/re-explain",
+                       json=_text("뱀도 양분을 못 만들어서 개구리를 잡아먹어.")).json()
+    assert item["attempt_no"] == 1 and item["ai_answer"] == "뱀"
+    assert item["result"]["state"] == "correct" and item["result"]["correct_answer"] == "뱀"  # 바로 다시 채점됨
+    assert item["result"]["answer_reason"] == "TQ3 정답 이유" and item["can_hint"] is False
+
+
+def test_quiz_finish_without_marks_and_schedules_next_round(client, db, quiz_setup, quiz_id):
+    student, _ = quiz_setup
+    items = _by_question(_start(client, student.id, quiz_id))
     done = client.post(f"/quizzes/{quiz_id}/finish")
     assert done.status_code == 200, done.text
     body = done.json()
     assert body["status"] == "done" and body["all_correct_first_try"] is False and body["followup"] is None
     finals = {r["prompt"]: r["final_state"] for r in body["items"]}
     assert finals[PROMPTS["TQ1"]] == "correct" and finals[PROMPTS["TQ3"]] == "unknown"
-    assert all(r["correct_answer"] for r in body["items"])
+    assert all(r["correct_answer"] for r in body["items"]) and all(r["mark_correct"] is None for r in body["items"])
 
     round1 = db.get(Quiz, quiz_id)
     lesson_day = round1.due_date - timedelta(days=db.get(QuizRoundConfig, 1).day_after)
-    assert body["next_quiz"]["round_no"] == 2
+    assert body["next_quiz"]["round_no"] == 2 and body["next_quiz"]["kind"] == "quiz"
     assert date.fromisoformat(body["next_quiz"]["due_date"]) == lesson_day + timedelta(
         days=db.get(QuizRoundConfig, 2).day_after
     )
 
     assert client.post(f"/quizzes/{quiz_id}/finish").json() == body  # 다시 불러도 같음
-    assert client.post(f"/quiz-items/{items['TQ2']['item_id']}/mark", json={"mark": "O"}).status_code == 409
-    revealed = _by_question(client.get(f"/quizzes/{quiz_id}").json())["TQ3"]["result"]
-    assert revealed["correct_answer"] == "뱀" and revealed["can_re_explain"] is False
+    revealed = _by_question(client.get(f"/quizzes/{quiz_id}").json())["TQ3"]
+    assert revealed["result"]["correct_answer"] == "뱀" and revealed["result"]["can_re_explain"] is False
+    assert revealed["can_hint"] is False  # 끝난 시험은 힌트도 닫힘
 
 
 def test_all_correct_first_try_gets_followup(client, db, quiz_setup, quiz_id):
@@ -294,7 +348,6 @@ def test_all_correct_first_try_gets_followup(client, db, quiz_setup, quiz_id):
     _only(db, "TQ1")
     quiz = _start(client, student.id, quiz_id)
     assert len(quiz["items"]) == 1
-    client.post(f"/quiz-items/{quiz['items'][0]['item_id']}/mark", json={"mark": "O"})
     assert client.post(f"/quizzes/{quiz_id}/followup", json=_text("왜냐면")).status_code == 409  # 끝내기 전
 
     body = client.post(f"/quizzes/{quiz_id}/finish").json()
@@ -309,6 +362,43 @@ def test_all_correct_first_try_gets_followup(client, db, quiz_setup, quiz_id):
     assert client.get(f"/quizzes/{quiz_id}").json()["followup"]["answered"] is True
 
 
+# ── 힌트: 1단계 판서 다시 보기 → 2단계 개념 설명 ──────────
+
+
+def test_hints_open_in_two_steps(client, db, quiz_setup, quiz_id):
+    student, _ = quiz_setup
+    db.get(Question, "TQ3").concept_explanation = "뱀은 개구리를 잡아먹어요. 뱀도 양분을 못 만들거든요."
+    db.get(Question, "TQ4").hint_template = "{단어} 카드 주변을 다시 볼래?"
+    db.get(Question, "TQ4").hint_keyword = "뱀"
+    db.flush()
+    items = _by_question(_start(client, student.id, quiz_id))
+    assert items["TQ3"]["hint_steps"] == 2 and items["TQ2"]["hint_steps"] == 1
+    tq3 = items["TQ3"]["item_id"]
+
+    early = client.post(f"/quiz-items/{tq3}/hints", json={"step": 2})
+    assert early.status_code == 409 and "1단계" in early.json()["detail"]
+    first = client.post(f"/quiz-items/{tq3}/hints", json={"step": 1}).json()
+    assert first == {"step": 1, "text": "개구리와 이어진 선을 다시 볼래?", "hints_left": 1}
+    assert client.post(f"/quiz-items/{tq3}/hints", json={"step": 1}).json() == first  # 다시 불러도 같음
+    second = client.post(f"/quiz-items/{tq3}/hints", json={"step": 2}).json()
+    assert second == {"step": 2, "text": "뱀은 개구리를 잡아먹어요. 뱀도 양분을 못 만들거든요.", "hints_left": 0}
+
+    shown = _by_question(client.get(f"/quizzes/{quiz_id}").json())["TQ3"]
+    assert [h["step"] for h in shown["hints"]] == [1, 2] and shown["can_hint"] is False
+
+    # 맞힌 문항은 힌트가 없음
+    res = client.post(f"/quiz-items/{items['TQ1']['item_id']}/hints", json={"step": 1})
+    assert res.status_code == 409 and "다시 설명할 때" in res.json()["detail"]
+    # 아이가 그 카드를 만들지 않았으면 단어를 넣지 않고, 힌트 문장이 없어도 같은 문장
+    assert client.post(f"/quiz-items/{items['TQ4']['item_id']}/hints",
+                       json={"step": 1}).json()["text"] == "판서를 처음부터 천천히 다시 따라가 볼래?"
+    tq2 = items["TQ2"]["item_id"]
+    assert client.post(f"/quiz-items/{tq2}/hints", json={"step": 1}).json()["hints_left"] == 0
+    res = client.post(f"/quiz-items/{tq2}/hints", json={"step": 2})
+    assert res.status_code == 409 and "준비되지" in res.json()["detail"]  # 개념 설명이 없는 문항
+    assert client.post(f"/quiz-items/{tq2}/hints", json={"step": 3}).status_code == 422
+
+
 # ── 망각 ──────────────────────────────────────────────
 
 
@@ -320,9 +410,9 @@ def test_forgotten_item_uses_misconception_and_only_new_explanation(client, db, 
 
     item = _start(client, student.id, quiz_id)["items"][0]
     assert item["ai_answer"] == "X" and item["ai_reason"] == "벼는 흙에서 양분을 먹는 것 같아요."
-    result = client.post(f"/quiz-items/{item['item_id']}/mark", json={"mark": "X"}).json()
-    assert result["state"] == "forgotten" and result["mark_correct"] is True
-    assert result["ai_line"] == "배웠는데 잊어버렸어요." and result["can_re_explain"]
+    result = item["result"]
+    assert result["state"] == "forgotten" and result["ai_line"] == "배웠는데 잊어버렸어요."
+    assert result["can_re_explain"] and item["can_hint"]
 
     # 수업 때 설명으로는 맞음이지만, 잊은 문항은 다시 설명만 보므로 모름이 됩니다
     again = client.post(f"/quiz-items/{item['item_id']}/re-explain", json=_text("음 잘 모르겠어")).json()

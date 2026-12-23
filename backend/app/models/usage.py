@@ -121,8 +121,9 @@ class QuizRoundConfig(Base):
 
     __tablename__ = "quiz_round_config"
 
-    round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)  # 1, 2, 3
-    day_after: Mapped[int] = mapped_column(Integer)  # 수업 며칠 뒤 (1, 7, 30)
+    # 0 = 수업 날 기본 문제(아이가 채점), 1~3 = 쪽지시험(자동 채점)
+    round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    day_after: Mapped[int] = mapped_column(Integer)  # 수업 며칠 뒤 (0, 1, 7, 30)
     question_count: Mapped[int] = mapped_column(SmallInteger, server_default=text("5"))
     forget_rate: Mapped[Decimal] = mapped_column(
         Numeric(4, 3), server_default=text("0")
@@ -252,7 +253,7 @@ class QuizAnswer(Base):
 
 
 class HintUse(Base):
-    """힌트를 본 기록"""
+    """힌트를 본 기록. hint_no 1 = 판서 다시 보기, 2 = 개념 설명"""
 
     __tablename__ = "hint_use"
     __table_args__ = (CheckConstraint("hint_no BETWEEN 1 AND 3", name="hint_no_range"),)

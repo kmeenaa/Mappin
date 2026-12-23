@@ -1,9 +1,14 @@
-"""쪽지시험: 시작, 보기(이어 하기), 채점, 힌트, 다시 설명, 끝, 되묻기 답.
+"""기본 문제와 쪽지시험: 시작, 보기(이어 하기), 채점, 힌트, 다시 설명, 끝, 되묻기 답.
 
-흐름 (약속 문서 'API 목록'):
-1. 시작: 차시의 쪽지시험 문항을 모두 미리 판정 → 5문항을 골라 AI 학생이 풂
-2. 아이가 한 문항씩 O/X로 채점 → 상태와 근거 공개
-3. 맞음이 아니면 다시 설명 → 다시 판정 → AI 학생이 다시 풂 (최대 2번) → 다시 채점
+두 가지 시험이 같은 API를 씁니다 (app/quiz/rounds.py).
+- 기본 문제(0회차, 수업 날): AI 학생이 풀면 아이가 O/X로 채점 → 결과 공개
+- 쪽지시험(1~3회차, 1일·7일·30일 뒤): 시작하면 채점된 채로 결과가 공개됨
+
+흐름:
+1. 시작: 문항을 모두 미리 판정 → 문항을 골라 AI 학생이 풂
+2. (기본 문제만) 아이가 한 문항씩 O/X로 채점
+3. 맞음이 아니면 다시 설명 → 다시 판정 → AI 학생이 다시 풂 (최대 2번).
+   다시 설명할 때 힌트를 1단계(판서 다시 보기) → 2단계(개념 설명) 순서로 열 수 있음
 4. 끝: 결과 요약. 처음부터 다 맞혔으면 AI 학생이 한 문항을 되묻고, 아이가 답함
 """
 
@@ -12,7 +17,7 @@ import random
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.clock import now_kst, today_for
@@ -51,13 +56,16 @@ from app.models.enums import (
 )
 from app.quiz.llms import Llms, get_llms
 from app.quiz.picking import forget_count, pick_forgotten, pick_questions
+from app.quiz.rounds import child_marks
 from app.quiz.speaker import Speaker, Spoken, same_answer, speak
 from app.schemas import (
     Evidence,
     ExplanationCreate,
     FollowupAnswered,
     FollowupOut,
+    HintIn,
     HintOut,
+    HintShown,
     MarkIn,
     MarkResult,
     QuizFinished,
@@ -71,7 +79,7 @@ quizzes = APIRouter(prefix="/quizzes", tags=["쪽지시험"])
 items = APIRouter(prefix="/quiz-items", tags=["쪽지시험"])
 
 MAX_RE_EXPLAIN = 2  # 다시 설명은 문항마다 2번까지 (attempt_no 1, 2)
-MAX_HINTS = 3  # 힌트는 시험 한 번에 3번까지
+CONCEPT_STEP = 2  # 힌트 2단계 = 개념 설명
 
 FALLBACK_HINT = "판서를 처음부터 천천히 다시 따라가 볼래?"
 FORGOT_SITUATION = "쪽지시험: 잊은 문항의 결과 공개 후"
@@ -125,10 +133,25 @@ def _items(db: Session, quiz_id: int) -> list[QuizItem]:
     return list(db.scalars(select(QuizItem).where(QuizItem.quiz_id == quiz_id).order_by(QuizItem.position)))
 
 
-def _hints_used(db: Session, quiz_id: int) -> int:
-    return db.scalar(
-        select(func.count()).select_from(HintUse).join(QuizItem).where(QuizItem.quiz_id == quiz_id)
-    )
+def _revealed(db: Session, item: QuizItem, quiz: Quiz) -> QuizAnswer | None:
+    """아이에게 결과가 공개된 마지막 풀이. 쪽지시험은 마지막 풀이, 기본 문제는 아이가 채점한 마지막 풀이."""
+    query = select(QuizAnswer).where(QuizAnswer.quiz_item_id == item.id)
+    if child_marks(quiz.round_no):
+        query = query.where(QuizAnswer.child_mark.is_not(None))
+    return db.scalar(query.order_by(QuizAnswer.attempt_no.desc()).limit(1))
+
+
+def _hints_seen(db: Session, item_id: int) -> list[HintUse]:
+    return list(db.scalars(select(HintUse).where(HintUse.quiz_item_id == item_id).order_by(HintUse.hint_no)))
+
+
+def _hint_steps(question: Question) -> int:
+    """1 = 판서 다시 보기만, 2 = 개념 설명까지 (기획팀이 개념 설명을 써 둔 문항)"""
+    return CONCEPT_STEP if (question.concept_explanation or "").strip() else 1
+
+
+def _needs_re_explain(answer: QuizAnswer | None) -> bool:
+    return answer is not None and answer.state != AnswerState.CORRECT
 
 
 def _log_speaker(db: Session, spoken: Spoken, speaker: Speaker | None) -> int | None:
@@ -177,7 +200,7 @@ def _mark_result(db: Session, question: Question, answer: QuizAnswer, *, finishe
         attempt_no=answer.attempt_no,
         mark=answer.child_mark,
         ai_correct=ai_correct,
-        mark_correct=bool(answer.mark_correct),
+        mark_correct=answer.mark_correct,
         state=answer.state,
         evidence=_evidence(db.get(Judgement, answer.judgement_id) if answer.judgement_id else None),
         ai_line=_fixed_line(db, FORGOT_SITUATION, FORGOT_LINE) if answer.state == AnswerState.FORGOTTEN else None,
@@ -188,10 +211,16 @@ def _mark_result(db: Session, question: Question, answer: QuizAnswer, *, finishe
     )
 
 
-def _item_out(db: Session, item: QuizItem, *, finished: bool = False) -> QuizItemOut:
+def _item_out(db: Session, item: QuizItem, quiz: Quiz) -> QuizItemOut:
     question = db.get(Question, item.question_id)
     answer = _latest(db, item.id)
-    hint = db.scalar(select(HintUse.shown_text).where(HintUse.quiz_item_id == item.id).limit(1))
+    finished = quiz.status == QuizStatus.DONE
+    shown = answer.child_mark is not None or not child_marks(quiz.round_no)
+    seen = _hints_seen(db, item.id)
+    steps = _hint_steps(question)
+    can_hint = (
+        not finished and len(seen) < steps and _needs_re_explain(_revealed(db, item, quiz))
+    )
     return QuizItemOut(
         item_id=item.id,
         position=item.position,
@@ -201,8 +230,10 @@ def _item_out(db: Session, item: QuizItem, *, finished: bool = False) -> QuizIte
         attempt_no=answer.attempt_no,
         ai_answer=answer.ai_answer,
         ai_reason=answer.ai_reason,
-        result=_mark_result(db, question, answer, finished=finished) if answer.child_mark else None,
-        hint=hint,
+        result=_mark_result(db, question, answer, finished=finished) if shown else None,
+        hints=[HintShown(step=h.hint_no, text=h.shown_text) for h in seen],
+        can_hint=can_hint,
+        hint_steps=steps,
     )
 
 
@@ -227,8 +258,7 @@ def _quiz_out(db: Session, quiz: Quiz) -> QuizOut:
         round_no=quiz.round_no,
         due_date=quiz.due_date,
         status=quiz.status,
-        hints_left=MAX_HINTS - _hints_used(db, quiz.id),
-        items=[_item_out(db, item, finished=finished) for item in _items(db, quiz.id)],
+        items=[_item_out(db, item, quiz) for item in _items(db, quiz.id)],
         followup=_followup_out(db, quiz) if finished else None,
     )
 
@@ -244,14 +274,17 @@ async def _speak_all(jobs: list[tuple], speaker: Speaker | None) -> list[Spoken]
     return await asyncio.gather(*(speak(q, state, ev, mis, speaker) for q, state, ev, mis in jobs))
 
 
-def _judgeable_questions(db: Session, lesson_id: str) -> list[str]:
-    """쪽지시험용이고 '필요한 관계'가 있는 문항. 기본 문제는 쪽지시험에 나오지 않습니다."""
+def _judgeable_questions(db: Session, lesson_id: str, purpose: QuestionPurpose) -> list[str]:
+    """이 시험에 낼 수 있는 문항: 용도가 맞고 '필요한 관계'가 있는 문항.
+
+    기본 문제 시험에는 기본 문제만, 쪽지시험에는 쪽지 시험 문항만 나옵니다.
+    """
     return list(
         db.scalars(
             select(Question.id)
             .where(
                 Question.lesson_id == lesson_id,
-                Question.purpose == QuestionPurpose.QUIZ,
+                Question.purpose == purpose,
                 exists().where(QuestionRelation.question_id == Question.id),
             )
             .order_by(Question.id)
@@ -264,7 +297,7 @@ def _judgeable_questions(db: Session, lesson_id: str) -> list[str]:
 
 @quizzes.get("/{quiz_id}", response_model=QuizOut)
 def read_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizOut:
-    """이어 하기: 시험 상태와 문항들. 채점한 문항은 공개 내용까지 함께 돌려줍니다."""
+    """이어 하기: 시험 상태와 문항들. 공개된 채점 결과와 본 힌트까지 함께 돌려줍니다."""
     return _quiz_out(db, _get_quiz(db, quiz_id))
 
 
@@ -272,7 +305,8 @@ def read_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizOut:
 def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends(get_llms)) -> QuizOut:
     """시험 시작: 모든 문항을 미리 판정하고, 문항을 골라 AI 학생이 풉니다. 이미 시작했으면 그대로 돌려줍니다.
 
-    응답에는 정답과 AI 학생의 상태를 넣지 않습니다. 아이가 채점한 뒤에 공개합니다.
+    기본 문제는 아이가 채점한 뒤에 결과를 공개하고, 쪽지시험은 처음부터 채점 결과를 함께 돌려줍니다.
+    틀린 문항의 정답은 어느 쪽이든 다시 설명이 끝난 뒤(또는 시험이 끝난 뒤)에 공개합니다.
     """
     quiz = _get_quiz(db, quiz_id, lock=True)
     if quiz.status != QuizStatus.SCHEDULED:
@@ -283,9 +317,11 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
     if quiz.due_date > today_for(student.day_offset):
         raise HTTPException(409, f"{quiz.due_date}부터 볼 수 있는 쪽지시험입니다.")
     config = db.get(QuizRoundConfig, quiz.round_no)
-    question_ids = _judgeable_questions(db, session.lesson_id)
+    is_basic = child_marks(quiz.round_no)
+    purpose = QuestionPurpose.BASIC if is_basic else QuestionPurpose.QUIZ
+    question_ids = _judgeable_questions(db, session.lesson_id, purpose)
     if not question_ids:
-        raise HTTPException(409, "이 차시에는 쪽지시험 문항이 없습니다.")
+        raise HTTPException(409, f"이 차시에는 {'기본 문제' if is_basic else '쪽지시험 문항'}가 없습니다.")
 
     # 1. 모든 문항 미리 판정 (찾는 LLM은 동시에 부름)
     finder = llms.finder_for(db, session.lesson_id)
@@ -350,6 +386,7 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
                 ai_reason=said.reason,
                 speaker_call_id=_log_speaker(db, said, llms.speaker),
                 used_fallback=said.used_fallback,
+                revealed_at=None if is_basic else now_kst(),
             )
         )
 
@@ -361,8 +398,13 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
 
 @items.post("/{item_id}/mark", response_model=MarkResult)
 def mark_item(item_id: int, body: MarkIn, db: Session = Depends(get_db)) -> MarkResult:
-    """아이가 AI 학생의 답을 O/X로 채점합니다. 풀이 한 번에 한 번만 채점할 수 있습니다."""
-    item, _ = _get_item(db, item_id)
+    """기본 문제에서 아이가 AI 학생의 답을 O/X로 채점합니다. 풀이 한 번에 한 번만 채점할 수 있습니다.
+
+    쪽지시험은 채점된 채로 나가므로 이 API를 쓰지 않습니다.
+    """
+    item, quiz = _get_item(db, item_id)
+    if not child_marks(quiz.round_no):
+        raise HTTPException(409, "쪽지시험은 이미 채점되어 있어요. 아이가 채점하는 건 기본 문제뿐입니다.")
     answer = _latest(db, item.id)
     if answer.child_mark is not None:
         raise HTTPException(409, "이미 채점한 풀이입니다. 다시 설명하면 AI 학생이 새로 풀어요.")
@@ -376,21 +418,30 @@ def mark_item(item_id: int, body: MarkIn, db: Session = Depends(get_db)) -> Mark
 
 
 @items.post("/{item_id}/hints", response_model=HintOut)
-def use_hint(item_id: int, db: Session = Depends(get_db)) -> HintOut:
-    """힌트 하나 보기. 시험 한 번에 3번까지이고, 같은 문항은 다시 눌러도 횟수가 줄지 않습니다."""
-    item, quiz = _get_item(db, item_id)
-    used = _hints_used(db, quiz.id)
-    seen = db.scalar(select(HintUse).where(HintUse.quiz_item_id == item.id).limit(1))
-    if seen is not None:
-        return HintOut(hint_no=seen.hint_no, text=seen.shown_text, hints_left=MAX_HINTS - used)
-    if used >= MAX_HINTS:
-        raise HTTPException(409, f"힌트는 시험 한 번에 {MAX_HINTS}번까지 볼 수 있어요.")
+def use_hint(item_id: int, body: HintIn, db: Session = Depends(get_db)) -> HintOut:
+    """다시 설명할 문항에서 힌트 보기. 1단계(판서 다시 보기)를 본 뒤에 2단계(개념 설명)가 열립니다.
 
-    session = db.get(TeachingSession, quiz.session_id)
-    text = _hint_text(db, db.get(Question, item.question_id), session)
-    db.add(HintUse(quiz_item_id=item.id, hint_no=used + 1, shown_text=text))
+    결과가 공개되고 맞음이 아닌 문항에서만 볼 수 있습니다. 이미 본 단계를 다시 부르면 같은 글을 돌려줍니다.
+    """
+    item, quiz = _get_item(db, item_id)
+    question = db.get(Question, item.question_id)
+    steps = _hint_steps(question)
+    seen = {h.hint_no: h for h in _hints_seen(db, item.id)}
+    if body.step in seen:
+        return HintOut(step=body.step, text=seen[body.step].shown_text, hints_left=steps - len(seen))
+    if not _needs_re_explain(_revealed(db, item, quiz)):
+        raise HTTPException(409, "힌트는 AI 학생이 맞히지 못한 문항을 다시 설명할 때 볼 수 있어요.")
+    if body.step == CONCEPT_STEP:
+        if 1 not in seen:
+            raise HTTPException(409, "먼저 1단계 힌트(판서 다시 보기)를 봐 주세요.")
+        if steps < CONCEPT_STEP:
+            raise HTTPException(409, "이 문항은 개념 설명이 아직 준비되지 않았어요.")
+        text = question.concept_explanation.strip()
+    else:
+        text = _hint_text(db, question, db.get(TeachingSession, quiz.session_id))
+    db.add(HintUse(quiz_item_id=item.id, hint_no=body.step, shown_text=text))
     db.commit()
-    return HintOut(hint_no=used + 1, text=text, hints_left=MAX_HINTS - used - 1)
+    return HintOut(step=body.step, text=text, hints_left=steps - len(seen) - 1)
 
 
 def _hint_text(db: Session, question: Question, session: TeachingSession) -> str:
@@ -422,13 +473,15 @@ def _hint_text(db: Session, question: Question, session: TeachingSession) -> str
 def re_explain(
     item_id: int, body: ExplanationCreate, db: Session = Depends(get_db), llms: Llms = Depends(get_llms)
 ) -> QuizItemOut:
-    """다시 설명 → 다시 판정 → AI 학생이 다시 풂. 채점한 뒤, 맞음이 아닐 때, 문항마다 2번까지 할 수 있습니다.
+    """다시 설명 → 다시 판정 → AI 학생이 다시 풂. 맞음이 아닐 때, 문항마다 2번까지 할 수 있습니다.
+
+    기본 문제는 아이가 채점한 뒤에, 쪽지시험은 바로 할 수 있습니다.
 
     잊은 문항은 이 문항에 한 다시 설명만 보고 판정합니다 (PRD 4-2).
     """
     item, quiz = _get_item(db, item_id)
     answer = _latest(db, item.id)
-    if answer.child_mark is None:
+    if child_marks(quiz.round_no) and answer.child_mark is None:
         raise HTTPException(409, "먼저 AI 학생의 답을 채점해 주세요.")
     if answer.state == AnswerState.CORRECT:
         raise HTTPException(409, "AI 학생이 이미 맞힌 문항입니다.")
@@ -481,17 +534,19 @@ def re_explain(
             ai_reason=said.reason,
             speaker_call_id=_log_speaker(db, said, llms.speaker),
             used_fallback=said.used_fallback,
+            revealed_at=None if child_marks(quiz.round_no) else now_kst(),
         )
     )
     db.commit()
-    return _item_out(db, item)
+    return _item_out(db, item, quiz)
 
 
 @quizzes.post("/{quiz_id}/finish", response_model=QuizFinished)
 def finish_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizFinished:
     """시험 끝: 결과 요약과 다음 회차 예약. 처음부터 다 맞혔으면 AI 학생이 되물을 문항을 정합니다.
 
-    모든 문항의 마지막 풀이를 채점해야 끝낼 수 있습니다. 이미 끝났으면 같은 결과를 돌려줍니다.
+    기본 문제는 모든 문항의 마지막 풀이를 채점해야 끝낼 수 있습니다. 쪽지시험은 언제든 끝낼 수 있습니다.
+    이미 끝났으면 같은 결과를 돌려줍니다.
     """
     quiz = _get_quiz(db, quiz_id, lock=True)
     if quiz.status == QuizStatus.SCHEDULED:
@@ -501,7 +556,7 @@ def finish_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizFinished:
     if quiz.status == QuizStatus.IN_PROGRESS:
         latest = {item.id: _latest(db, item.id) for item in quiz_items}
         unmarked = [str(item.position) for item in quiz_items if latest[item.id].child_mark is None]
-        if unmarked:
+        if unmarked and child_marks(quiz.round_no):
             raise HTTPException(409, f"아직 채점하지 않은 문항이 있어요: {', '.join(unmarked)}번")
         for item in quiz_items:
             item.final_state = latest[item.id].state
@@ -546,7 +601,7 @@ def finish_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizFinished:
 
 
 def _schedule_next_round(db: Session, quiz: Quiz) -> None:
-    """다음 회차(7일·30일 뒤)를 예약합니다. 날짜는 수업한 날 기준입니다."""
+    """다음 회차(1일·7일·30일 뒤)를 예약합니다. 날짜는 수업한 날 기준이고, 이미 있으면 그대로 둡니다."""
     this_round = db.get(QuizRoundConfig, quiz.round_no)
     next_round = db.get(QuizRoundConfig, quiz.round_no + 1)
     if next_round is None:
