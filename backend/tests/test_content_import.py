@@ -4,12 +4,12 @@ import pytest
 
 from app.content_import.reader import SheetFormatError, read_workbook
 from app.content_import.validate import validate
-from app.models.enums import QuestionType, Speaker
+from app.models.enums import QuestionPurpose, QuestionType, Speaker
 from tests.example_workbook import build_workbook, example_data
 
 Q_COLS = {name: i for i, name in enumerate([
     "id", "lesson_id", "prompt", "answer", "answer_reason", "relation_ids", "qtype",
-    "ㄱ", "ㄴ", "ㄷ", "ㄹ", "hint", "hint_keyword", "leak1", "leak2",
+    "1", "2", "3", "4", "hint", "hint_keyword", "purpose",
 ])}
 
 
@@ -34,22 +34,80 @@ def test_example_passes_and_is_converted(tmp_path):
     assert len(b.keywords) == 9
     assert b.keywords[0]["aliases"] == ["쌀", "벼이삭", "벼들"]
 
-    q1, q2, q3 = b.questions
+    assert b.keywords[6]["confusables"] == ["소비자"]
+
+    q1, q2, q3, q4 = b.questions
     assert q1["qtype"] == QuestionType.MULTIPLE_CHOICE
-    assert q1["choices"]["ㄴ"] == "벼 → 메뚜기 → 개구리 → 뱀"
+    assert q1["answer"] == "2"  # 엑셀이 준 2.0
+    assert q1["choices"]["2"] == "벼 → 메뚜기 → 개구리 → 뱀"
     assert q2["choices"] is None
     assert q3["answer"] == "O"
+    assert [q["purpose"] for q in b.questions] == [QuestionPurpose.QUIZ] * 3 + [QuestionPurpose.BASIC]
     assert {(r["question_id"], r["relation_id"]) for r in b.question_relations} == {
         ("Q1", "R1"), ("Q1", "R2"), ("Q1", "R3"), ("Q2", "R2"), ("Q3", "R5"),
-    }
+    }  # Q4는 기본 문제라 관계가 '-'
+    assert [m["wrong_answer"] for m in b.misconceptions[:2]] == ["1", "3"]
     assert b.fixed_lines[3]["speaker"] == Speaker.STUDENT
+    assert b.skipped_lessons == []
 
 
-def test_example_warns_about_small_lesson_and_missing_leak_review(tmp_path):
+def test_example_warns_about_small_lesson(tmp_path):
     warnings = messages(run(tmp_path, example_data()).warnings)
     assert any("정답 관계가 6개" in w for w in warnings)
-    assert any("문항이 3개" in w for w in warnings)
-    assert any("누설 검토" in w for w in warnings)
+    assert any("쪽지 시험 문항이 3개" in w for w in warnings)
+    assert any("기본 문제가 1개" in w for w in warnings)
+    # 오개념은 쪽지시험 문항에만 필요합니다.
+    assert not any("Q4" in i.where for i in run(tmp_path, example_data()).warnings)
+
+
+def test_example_lesson_is_skipped_with_all_its_rows(tmp_path):
+    data = example_data()
+    data["1 차시"][0][11] = "작성 예시 차시"
+    result = run(tmp_path, data)
+    assert result.bundle.skipped_lessons == ["C1"]
+    assert result.bundle.keywords == [] and result.bundle.questions == [] and result.bundle.misconceptions == []
+    # 다른 탭의 C1 줄은 오류 없이 조용히 건너뜁니다.
+    assert messages(result.errors) == ["차시가 하나도 없습니다."]
+
+
+def test_quiz_question_needs_relations_but_basic_does_not(tmp_path):
+    data = example_data()
+    data["4 문항"][1][Q_COLS["relation_ids"]] = "-"
+    assert any("필요한 관계" in m for m in messages(run(tmp_path, data).errors))
+
+
+def test_unknown_purpose_is_an_error(tmp_path):
+    data = example_data()
+    data["4 문항"][0][Q_COLS["purpose"]] = "숙제"
+    assert any("'용도'" in m for m in messages(run(tmp_path, data).errors))
+
+
+def test_hint_keyword_written_as_alias_is_stored_as_standard_word(tmp_path):
+    data = example_data()
+    data["4 문항"][1][Q_COLS["hint_keyword"]] = "참 개구리"  # 다른 표현 '참개구리'를 띄어 씀
+    result = run(tmp_path, data)
+    assert result.errors == []
+    assert result.bundle.questions[1]["hint_keyword"] == "개구리"
+
+
+def test_misconception_answer_dont_know_and_bad_choice(tmp_path):
+    data = example_data()
+    data["5 흔한 오개념"][0][3] = "모름"
+    data["5 흔한 오개념"][1][3] = "1 또는 4"
+    result = run(tmp_path, data)
+    assert result.errors == []  # 오개념 줄의 문제는 그 줄만 빼고 알립니다
+    m = {x["id"]: x for x in result.bundle.misconceptions}
+    assert m["M1"]["wrong_answer"] == "모르겠어요"
+    assert "M2" not in m
+    assert any("1 또는 4" in w for w in messages(result.warnings))
+
+
+def test_misconception_answer_cannot_be_the_correct_answer(tmp_path):
+    data = example_data()
+    data["5 흔한 오개념"][3][3] = "o"  # Q3의 정답 O
+    result = run(tmp_path, data)
+    assert "M4" not in [x["id"] for x in result.bundle.misconceptions]
+    assert any("정답(O)과 같습니다" in w for w in messages(result.warnings))
 
 
 def test_unknown_relation_id_is_an_error(tmp_path):
@@ -63,7 +121,7 @@ def test_unknown_relation_id_is_an_error(tmp_path):
 
 def test_multiple_choice_answer_must_be_a_filled_choice(tmp_path):
     data = example_data()
-    data["4 문항"][0][Q_COLS["answer"]] = "ㅁ"
+    data["4 문항"][0][Q_COLS["answer"]] = 5.0
     assert any("객관식 정답" in m for m in messages(run(tmp_path, data).errors))
 
 
@@ -83,6 +141,14 @@ def test_keyword_in_today_question_is_flagged(tmp_path):
     data = example_data()
     data["1 차시"][0][4] = "메뚜기는 무엇을 먹을까?"
     assert any("메뚜기" in m for m in messages(run(tmp_path, data).warnings))
+
+
+def test_one_letter_keyword_is_flagged_only_as_a_word(tmp_path):
+    data = example_data()
+    data["1 차시"][0][4] = "매일 보는 숲속 생물들은 어떻게 살아갈까?"  # '매일'의 매는 핵심 단어 '매'가 아님
+    assert not any("오늘의 질문" in i.where for i in run(tmp_path, data).warnings)
+    data["1 차시"][0][4] = "숲속에서 매는 무엇을 먹을까?"
+    assert any("오늘의 질문" in i.where for i in run(tmp_path, data).warnings)
 
 
 def test_renamed_column_is_reported(tmp_path):

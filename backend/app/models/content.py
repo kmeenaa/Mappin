@@ -5,7 +5,6 @@ ID는 시트의 ID(C1, R1, Q1, M1)를 그대로 씁니다. docs/ERD.md 참고.
 
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     ForeignKey,
     Identity,
     Integer,
@@ -55,6 +54,9 @@ class Keyword(Base):
     sound_alikes: Mapped[list[str]] = mapped_column(
         ARRAY(Text), server_default=text("'{}'")
     )  # 잘못 들릴 수 있는 말 (STT 보정)
+    confusables: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'")
+    )  # 헷갈리는 말 (되묻기용). 아이가 이 말을 쓰면 안내자가 되물을 수 있음
     memo: Mapped[str | None] = mapped_column(Text)
 
 
@@ -87,11 +89,9 @@ class Question(Base):
     purpose: Mapped[QuestionPurpose] = mapped_column(
         enum_type(QuestionPurpose, "question_purpose"), server_default=QuestionPurpose.QUIZ.value
     )
-    choices: Mapped[dict | None] = mapped_column(JSONB)  # {"ㄱ": "...", "ㄴ": "..."} 객관식만
+    choices: Mapped[dict | None] = mapped_column(JSONB)  # {"1": "...", "2": "..."} 객관식만
     hint_template: Mapped[str | None] = mapped_column(Text)  # 힌트 문장 ({단어} 포함 가능)
-    hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어
-    leak_review_1: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    leak_review_2: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어 (표준 단어)
 
 
 class QuestionRelation(Base):

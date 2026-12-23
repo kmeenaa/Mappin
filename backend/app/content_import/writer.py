@@ -4,7 +4,7 @@
 - 이미 있는 ID는 시트 내용으로 덮어쓰고(upsert), 없는 ID는 새로 넣습니다.
 - 시트에 있는 차시에 대해서는, 시트에서 지워진 단어·관계·문항·오개념을 DB에서도 지웁니다.
   단, 이미 쪽지시험 기록이 있는 문항·오개념은 기록이 깨지지 않게 남겨 두고 알려 줍니다.
-- 시트에 없는 차시는 건드리지 않습니다.
+- 시트에 없는 차시는 건드리지 않습니다. 단, 시트에서 '작성 예시'로 표시한 차시는 DB에서 지웁니다.
 - 전체가 한 번에 들어가거나(커밋), 중간에 오류가 나면 아무것도 들어가지 않습니다(롤백).
 """
 
@@ -73,8 +73,16 @@ def write_bundle(session: Session, bundle: ContentBundle) -> WriteReport:
     t = report.tables
     lesson_ids = bundle.lesson_ids
 
+    # 0) 시트에서 '작성 예시'로 표시한 차시는 DB에서도 지웁니다(단어·관계·문항·오개념까지).
+    #    예시 차시의 관계ID·오개념ID를 진짜 차시가 다시 쓰기도 해서, 덮어쓰기 전에 먼저 지워야 합니다.
+    #    수업이나 쪽지시험 기록이 있으면 지우지 않고 남겨 둡니다.
+    removed = TableResult()
+    _delete_each(session, Lesson, bundle.skipped_lessons, removed)
+
     # 1) 덮어쓰기/추가 (부모 테이블부터)
     t["lesson"] = _upsert(session, Lesson, bundle.lessons, ["id"])
+    t["lesson"].deleted = removed.deleted
+    t["lesson"].kept = removed.kept
     t["keyword"] = _upsert(session, Keyword, bundle.keywords, ["lesson_id", "word"])
     t["relation"] = _upsert(session, Relation, bundle.relations, ["id"])
     t["question"] = _upsert(session, Question, bundle.questions, ["id"])
