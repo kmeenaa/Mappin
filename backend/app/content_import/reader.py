@@ -58,7 +58,7 @@ SHEET_COLUMNS: dict[str, dict[str, str]] = {
         "힌트 문장": "hint_template",
         "힌트가 짚을 단어": "hint_keyword",
         "용도": "purpose",
-        "개념 설명": "concept_explanation",
+        "힌트 문장 2": "concept_explanation",
     },
     "5 흔한 오개념": {
         "오개념ID": "id",
@@ -79,9 +79,17 @@ SHEET_COLUMNS: dict[str, dict[str, str]] = {
 }
 
 
-# 없어도 되는 칸 (기획팀이 아직 만들지 않았을 수 있는 칸). 없으면 모든 줄에서 빈 값으로 읽습니다.
+# 없어도 되는 칸. 없으면 모든 줄에서 빈 값으로 읽습니다.
+# - 힌트 문장 2: 힌트 2단계(개념 설명). 기획팀이 채우는 중이라 없는 시트도 있음
+# - 헷갈리는 말: 기획팀이 2026-12-23 시트에서 뺀 칸. 예전 시트도 읽히게 남겨 둠 (쓰는 곳 없음)
 OPTIONAL_COLUMNS: dict[str, set[str]] = {
-    "4 문항": {"개념 설명"},
+    "2 핵심 단어": {"헷갈리는 말 (되묻기용)"},
+    "4 문항": {"힌트 문장 2"},
+}
+
+# 같은 칸의 다른 이름. 위 칸 이름이 첫 줄에 없으면 이 이름들을 차례로 찾습니다.
+COLUMN_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
+    "4 문항": {"힌트 문장 2": ("힌트 문장 2 (추가)", "개념 설명")},
 }
 
 
@@ -127,6 +135,11 @@ def read_workbook(path: str | Path) -> dict[str, list[Row]]:
         rows = ws.iter_rows(values_only=True)
         header = next(rows, None) or ()
         header_index = {_norm_header(h): i for i, h in enumerate(header) if h is not None}
+        for col, aliases in COLUMN_ALIASES.get(sheet_name, {}).items():
+            if col not in header_index:
+                found = next((a for a in aliases if a in header_index), None)
+                if found is not None:
+                    header_index[col] = header_index[found]
 
         optional = OPTIONAL_COLUMNS.get(sheet_name, set())
         missing_cols = [col for col in columns if col not in header_index and col not in optional]

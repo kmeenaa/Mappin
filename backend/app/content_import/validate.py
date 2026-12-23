@@ -495,7 +495,7 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
                 c.warn(f"[{lid}]", f"{label}{_ig(label)} {n}개입니다. 권장 분량은 {text}입니다.")
         no_concept = [q["id"] for q in b.questions if q["lesson_id"] == lid and not q["concept_explanation"]]
         if no_concept:
-            c.warn(f"[{lid}]", f"'개념 설명'(힌트 2단계)이 빈 문항이 {len(no_concept)}개입니다. "
+            c.warn(f"[{lid}]", f"'힌트 문장 2'(힌트 2단계, 개념 설명)가 빈 문항이 {len(no_concept)}개입니다. "
                                "다시 설명할 때 아이가 1단계 힌트까지만 볼 수 있습니다.")
 
         # 아이가 먼저 말하기 전에는 핵심 단어를 쓰지 않습니다 (시트 '0 안내' 7행).
