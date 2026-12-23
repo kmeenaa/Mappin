@@ -153,9 +153,21 @@ class Board(BaseModel):
         return self
 
 
+class KeywordCoverage(BaseModel):
+    """판서의 핵심 단어 채움. 빠진 단어는 알려 주지 않고 개수만 줍니다 (교과서를 다시 보게 하려고)."""
+
+    filled: int = Field(description="카드·상자 이름으로 쓴 핵심 단어 수")
+    total: int = Field(description="이 차시의 핵심 단어 수")
+    needed: int = Field(description="설명으로 넘어가려면 채워야 하는 수 (90%, 소수점 버림)")
+    left: int = Field(description="더 채워야 하는 수. 0이면 넘어갈 수 있음")
+    passed: bool = Field(description="설명으로 넘어갈 수 있는지")
+    counted_ids: list[str] = Field(description="핵심 단어로 인정된 카드·상자 id")
+
+
 class BoardSaved(BaseModel):
     version: int
     changed: bool = Field(description="false면 이전 판서와 같아서 새 버전을 만들지 않았습니다")
+    coverage: KeywordCoverage
 
 
 class BoardOut(BaseModel):
@@ -214,6 +226,7 @@ class SessionDetail(BaseModel):
     session: SessionOut
     board: BoardOut | None
     explanations: list[ExplanationOut]
+    coverage: KeywordCoverage = Field(description="마지막 판서의 핵심 단어 채움")
 
 
 class QuizScheduled(_Out):

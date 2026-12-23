@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 
 from app.clock import now_kst
+from app.coverage import count_filled, needed_count
+from app.models import Keyword
 
 BOARD = {
     "cards": [
@@ -66,12 +68,16 @@ def test_start_session_returns_existing(client, lesson):
 def test_board_versions(client, lesson):
     sid = _session(client, _student(client)["id"]).json()["id"]
 
-    assert client.put(f"/sessions/{sid}/board", json=BOARD).json() == {"version": 1, "changed": True}
+    def saved(board):
+        body = client.put(f"/sessions/{sid}/board", json=board).json()
+        return {"version": body["version"], "changed": body["changed"]}
+
+    assert saved(BOARD) == {"version": 1, "changed": True}
     # 같은 판서를 다시 보내면 버전이 늘지 않습니다.
-    assert client.put(f"/sessions/{sid}/board", json=BOARD).json() == {"version": 1, "changed": False}
+    assert saved(BOARD) == {"version": 1, "changed": False}
 
     changed = {**BOARD, "lines": [{**BOARD["lines"][0], "label": "먹어요"}]}
-    assert client.put(f"/sessions/{sid}/board", json=changed).json() == {"version": 2, "changed": True}
+    assert saved(changed) == {"version": 2, "changed": True}
 
     detail = client.get(f"/sessions/{sid}").json()
     assert detail["board"]["version"] == 2
@@ -81,6 +87,59 @@ def test_board_versions(client, lesson):
         "to": "card-2",
         "label": "먹어요",
     }
+
+
+# ── 핵심 단어 채움 ────────────────────────────────────
+
+
+def test_needed_count_is_90_percent_rounded_down():
+    assert [needed_count(n) for n in (0, 1, 5, 9, 10, 19, 21, 24)] == [0, 1, 4, 8, 9, 17, 18, 21]
+
+
+def test_count_filled_accepts_aliases_spacing_and_box_names():
+    keywords = [("양분", ["영양분"]), ("펌프 작용", []), ("생산자", []), ("뱀", []), ("메뚜기", [])]
+    board = {
+        "cards": [
+            {"id": "c1", "text": "영양분"},  # 다른 표현
+            {"id": "c2", "text": "펌프작용"},  # 붙여 씀
+            {"id": "c3", "text": "밤", "memo": "뱀"},  # 잘못 들릴 수 있는 말, 메모는 세지 않음
+            {"id": "c4", "text": "메뚜기는 풀을 먹어"},  # 카드에 문장을 쓰면 단어로 치지 않음
+        ],
+        "boxes": [{"id": "b1", "name": "생산자"}],
+        "lines": [{"id": "l1", "from": "c1", "to": "c2", "label": "뱀"}],  # 선 위의 말도 세지 않음
+    }
+    c = count_filled(board, keywords)
+    assert (c.filled, c.total, c.needed, c.left, c.passed) == (3, 5, 4, 1, False)
+    assert c.counted_ids == ["c1", "c2", "b1"]
+    assert count_filled(None, []).passed  # 핵심 단어가 없는 차시는 바로 통과
+
+
+def test_explanation_needs_90_percent_of_keywords(client, db, lesson):
+    words = ["벼", "메뚜기", "개구리", "뱀", "매", "양분", "생산자", "소비자", "먹이 사슬", "햇빛"]  # 10개 → 9개 필요
+    db.add_all([Keyword(lesson_id=lesson.id, word=w, aliases=["먹이사슬"] if w == "먹이 사슬" else [],
+                        sound_alikes=[]) for w in words])
+    db.flush()
+    sid = _session(client, _student(client)["id"]).json()["id"]
+    talk = {"input_type": "text", "final_text": "메뚜기는 벼를 먹어."}
+
+    assert client.get(f"/sessions/{sid}").json()["coverage"]["filled"] == 0  # 판서 전
+    saved = client.put(f"/sessions/{sid}/board", json=BOARD).json()  # 벼, 메뚜기, 상자 생산자
+    assert saved["coverage"] == {"filled": 3, "total": 10, "needed": 9, "left": 6, "passed": False,
+                                 "counted_ids": ["card-1", "card-2", "box-1"]}
+    refused = client.post(f"/sessions/{sid}/explanations", json=talk)
+    assert refused.status_code == 409 and "6개 더" in refused.json()["detail"]
+    assert "개구리" not in refused.json()["detail"]  # 빠진 단어는 알려 주지 않음
+
+    more = [{"id": f"k{i}", "text": w, "x": 0, "y": 0}
+            for i, w in enumerate(["개구리", "뱀", "매", "영양분", "소비자", "먹이사슬"])]
+    fuller = {**BOARD, "cards": BOARD["cards"] + more}
+    coverage = client.put(f"/sessions/{sid}/board", json=fuller).json()["coverage"]
+    assert (coverage["filled"], coverage["left"], coverage["passed"]) == (8, 1, False)  # 영양분은 양분의 다른 표현 아님
+
+    fuller["cards"].append({"id": "k9", "text": "햇빛", "x": 0, "y": 0})
+    assert client.put(f"/sessions/{sid}/board", json=fuller).json()["coverage"]["passed"] is True
+    assert client.post(f"/sessions/{sid}/explanations", json=talk).status_code == 201
+    assert client.get(f"/sessions/{sid}").json()["coverage"]["passed"] is True
 
 
 def test_board_rejects_broken_references(client, lesson):
