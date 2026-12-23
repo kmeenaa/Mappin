@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.common import get_lesson, get_session, get_student
 from app.clock import now_kst, today_for
+from app.coverage import Coverage, session_coverage
 from app.db import get_db
 from app.models import BoardSnapshot, Explanation, Quiz, QuizRoundConfig, TeachingSession
 from app.models.enums import ExplanationPurpose, SessionStatus
@@ -19,6 +20,7 @@ from app.schemas import (
     BoardSaved,
     ExplanationCreate,
     ExplanationOut,
+    KeywordCoverage,
     QuizScheduled,
     SessionCreate,
     SessionDetail,
@@ -35,6 +37,12 @@ def _find_session(db: Session, student_id: int, lesson_id: str) -> TeachingSessi
         select(TeachingSession).where(
             TeachingSession.student_id == student_id, TeachingSession.lesson_id == lesson_id
         )
+    )
+
+
+def _coverage_out(c: Coverage) -> KeywordCoverage:
+    return KeywordCoverage(
+        filled=c.filled, total=c.total, needed=c.needed, left=c.left, passed=c.passed, counted_ids=c.counted_ids
     )
 
 
@@ -96,33 +104,49 @@ def read_session(session_id: int, db: Session = Depends(get_db)) -> SessionDetai
             else None
         ),
         explanations=[ExplanationOut.model_validate(e) for e in explanations],
+        coverage=_coverage_out(session_coverage(db, session_id, session.lesson_id)),
     )
 
 
 @router.put("/{session_id}/board", response_model=BoardSaved)
 def save_board(session_id: int, board: Board, db: Session = Depends(get_db)) -> BoardSaved:
-    """판서 전체를 저장합니다. 이전 판서와 같으면 새 버전을 만들지 않으니 자주 보내도 됩니다."""
-    get_session(db, session_id, lock=True)
+    """판서 전체를 저장합니다. 이전 판서와 같으면 새 버전을 만들지 않으니 자주 보내도 됩니다.
+
+    응답의 coverage로 핵심 단어를 몇 개 채웠는지 알려 줍니다. 90%를 채워야 설명으로 넘어갈 수 있습니다.
+    """
+    session = get_session(db, session_id, lock=True)
     data = board.model_dump(mode="json", by_alias=True)
     latest = _latest_board(db, session_id)
     if latest is not None and latest.data == data:
         db.rollback()  # 잠금만 풀고 끝
-        return BoardSaved(version=latest.version, changed=False)
+        coverage = session_coverage(db, session_id, session.lesson_id)
+        return BoardSaved(version=latest.version, changed=False, coverage=_coverage_out(coverage))
 
     version = (latest.version if latest else 0) + 1
     db.add(BoardSnapshot(session_id=session_id, version=version, data=data))
     db.commit()
-    return BoardSaved(version=version, changed=True)
+    coverage = session_coverage(db, session_id, session.lesson_id)
+    return BoardSaved(version=version, changed=True, coverage=_coverage_out(coverage))
 
 
 @router.post("/{session_id}/explanations", status_code=201, response_model=ExplanationOut)
 def add_explanation(
     session_id: int, body: ExplanationCreate, db: Session = Depends(get_db)
 ) -> Explanation:
-    """수업 중 설명을 저장합니다. 음성이면 들린 그대로(raw_text)와 보정한 글(corrected_text)도 함께 보냅니다."""
+    """수업 중 설명을 저장합니다. 음성이면 들린 그대로(raw_text)와 보정한 글(corrected_text)도 함께 보냅니다.
+
+    판서에 핵심 단어를 90% 이상 채워야 설명할 수 있습니다. 모자라면 409로 몇 개 더 필요한지 알려 줍니다.
+    """
     session = get_session(db, session_id)
     if session.status == SessionStatus.DONE:
         raise HTTPException(409, "이미 끝난 수업입니다.")
+    coverage = session_coverage(db, session_id, session.lesson_id)
+    if not coverage.passed:
+        raise HTTPException(
+            409,
+            f"교과서에서 중요한 낱말을 {coverage.left}개 더 찾아 카드로 써 볼까? "
+            f"(지금 {coverage.filled}개, 설명하려면 {coverage.needed}개)",
+        )
     explanation = Explanation(
         session_id=session_id,
         purpose=ExplanationPurpose.LESSON,
