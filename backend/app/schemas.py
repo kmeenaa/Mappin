@@ -98,6 +98,22 @@ class LessonOut(_Out):
     recall_questions: list[str]
 
 
+class SttCorrectIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000, description="음성 인식이 들은 그대로")
+
+
+class SttChange(BaseModel):
+    heard: str = Field(description="잘못 들린 말")
+    word: str = Field(description="바꾼 핵심 단어")
+    start: int = Field(description="고친 글(text)에서 바꾼 단어가 시작하는 자리 (0부터)")
+    end: int = Field(description="끝나는 자리 (이 자리는 포함하지 않음). text[start:end] == word")
+
+
+class SttCorrectOut(BaseModel):
+    text: str = Field(description="핵심 단어를 고친 글. 아이에게 보여 주고 확인받습니다.")
+    changes: list[SttChange] = Field(description="바꾼 곳. 화면에서 밑줄 등으로 표시하면 아이가 잘못 고친 걸 알아챌 수 있습니다.")
+
+
 # ── 판서 ──────────────────────────────────────────────
 
 

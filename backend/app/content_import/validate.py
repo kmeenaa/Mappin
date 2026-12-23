@@ -11,6 +11,7 @@ from typing import Any
 
 from app.content_import.reader import Row
 from app.models.enums import QuestionPurpose, QuestionType, Speaker
+from app.stt import KeywordForms, usable_sound_alikes
 
 QTYPE_MAP = {"객관식": QuestionType.MULTIPLE_CHOICE, "단답형": QuestionType.SHORT_ANSWER, "OX": QuestionType.OX}
 SPEAKER_MAP = {"안내자": Speaker.GUIDE, "AI 학생": Speaker.STUDENT}
@@ -262,6 +263,13 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
             "confusables": _split_list(v["confusables"]),
             "memo": _text(v["memo"]),
         })
+
+    # 잘못 들릴 수 있는 말 중 음성 보정에 쓰지 않는 것 (흔한 말, 핵심 단어와 같은 말, 두 단어에 적힌 말)
+    for lesson_id in lesson_ids:
+        forms = [KeywordForms(k["word"], tuple(k["aliases"]), tuple(k["sound_alikes"]))
+                 for k in b.keywords if k["lesson_id"] == lesson_id]
+        for message in usable_sound_alikes(forms)[1]:
+            c.warn(f"[2 핵심 단어] {lesson_id} 잘못 들릴 수 있는 말", message)
 
     # 3 정답 관계
     relation_lesson: dict[str, str] = {}
