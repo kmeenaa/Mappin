@@ -77,6 +77,10 @@ class HomeOut(BaseModel):
     due_quizzes: list[HomeQuiz] = Field(description="오늘 볼 수 있는 쪽지시험 (놓친 것 포함)")
 
 
+class PostponeIn(BaseModel):
+    due_date: date = Field(description="새로 볼 날. 오늘 이후이고 다음 회차 날짜보다 앞이어야 합니다")
+
+
 class SkipDays(BaseModel):
     days: int = Field(default=1, ge=1, le=60)
 
@@ -272,7 +276,9 @@ class MarkResult(BaseModel):
     ai_correct: bool = Field(description="AI 학생의 답이 정답과 같은지")
     mark_correct: bool | None = Field(description="아이의 채점이 맞았는지. 쪽지시험은 null")
     state: AnswerState
-    evidence: list[Evidence] = Field(description="판정의 근거가 된 아이의 말")
+    evidence: list[Evidence] = Field(
+        description="판정의 근거가 된 아이의 말. 맞음이거나, 다시 설명이 끝났거나(다 씀), 시험이 끝나면 공개. 그 전에는 빈 목록"
+    )
     ai_line: str | None = Field(description="공개 뒤 AI 학생이 하는 고정 문장. 예: 잊음")
     can_re_explain: bool = Field(description="맞음이 아니면(모름·헷갈림·틀림·잊음) 다시 설명할 수 있음")
     re_explains_left: int
@@ -304,6 +310,9 @@ class FollowupOut(BaseModel):
     position: int
     line: str = Field(description="AI 학생이 되묻는 말")
     answered: bool
+    hints: list["HintShown"] = Field(description="되묻기에 답하며 본 힌트 (단계 순서)")
+    can_hint: bool = Field(description="지금 다음 단계 힌트를 열 수 있는지 (답하기 전에만)")
+    hint_steps: int = Field(description="1 = 판서 다시 보기만, 2 = 개념 설명까지")
 
 
 class QuizOut(BaseModel):
@@ -352,10 +361,15 @@ class QuizFinished(BaseModel):
     status: QuizStatus
     items: list[QuizResultItem]
     all_correct_first_try: bool
+    passed: bool = Field(
+        description="통과(PRD 3-7): 맞음이 아닌 문항을 모두 다시 설명해 맞음이 되었거나 2번을 다 씀. "
+        "다 맞은 날은 되묻기에 답해야 통과"
+    )
     followup: FollowupOut | None = Field(description="처음부터 다 맞혔을 때 AI 학생이 되묻는 문항")
     next_quiz: QuizScheduled | None = Field(description="예약된 다음 회차 쪽지시험")
 
 
 class FollowupAnswered(BaseModel):
+    """되묻기 답은 판정하지 않고 기록만 합니다 (PRD 3-7)."""
+
     explanation_id: int
-    state: JudgementState | None = Field(description="아이의 답을 판정한 결과. 판정에 실패하면 null")

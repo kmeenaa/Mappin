@@ -44,6 +44,7 @@ class QuizStatus(StrEnum):
     SCHEDULED = "scheduled"  # 아직 볼 날이 아니거나 시작 전
     IN_PROGRESS = "in_progress"
     DONE = "done"
+    SKIPPED = "skipped"  # 아이가 건너뛰었거나, 안 본 채로 다음 회차를 시작함 (PRD 3-7 놓친 쪽지시험)
 
 
 class JudgementTrigger(StrEnum):

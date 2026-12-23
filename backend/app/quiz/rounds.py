@@ -8,6 +8,7 @@ from typing import Literal
 
 BASIC_ROUND = 0
 FIRST_ROUND = 1
+REVISIT_ROUND = 3  # 전에 틀린 문제를 다시 낼 수 있는 회차 (PRD 3-7)
 
 QuizKind = Literal["basic", "quiz"]
 
