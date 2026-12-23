@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from app.judging.quotes import Quote, locate
+from app.judging.quotes import Quote, locate, normalize
 from app.judging.statements import Statement
 from app.models.enums import JudgementState
 
@@ -93,6 +93,14 @@ def is_word_list(text: str, keyword_terms: set[str]) -> bool:
     return bool(tokens) and all(t in keyword_terms for t in tokens)
 
 
+def _overlaps(a: Quote, b: Quote) -> bool:
+    """두 인용이 같은 문장 안에서 겹치는지 (pos의 위치는 normalize한 글자 기준)."""
+    if a.pos[0] != b.pos[0]:
+        return False
+    a_start, b_start = a.pos[1], b.pos[1]
+    return a_start < b_start + len(normalize(b.text)) and b_start < a_start + len(normalize(a.text))
+
+
 def relation_status(
     relation_quote: Quote | None,
     reason_quote: Quote | None,
@@ -100,7 +108,12 @@ def relation_status(
     *,
     reason_needed: bool = True,
 ) -> RelationStatus:
-    if wrong_quote is not None and (relation_quote is None or wrong_quote.pos > relation_quote.pos):
+    # 틀린 말이 맞는 말보다 나중이면 틀림 (아이가 고쳐 말한 것을 반영).
+    # 찾는 LLM이 같은 말(또는 겹치는 말)을 맞는 말과 틀린 말 양쪽에 적으면 어느 쪽이 나중인지 알 수 없으므로
+    # 틀림으로 봅니다. 애매할 때 AI 학생이 정답을 말하지 않는 쪽이 '가르친 만큼만 안다'(PRD)에 맞습니다.
+    if wrong_quote is not None and (
+        relation_quote is None or wrong_quote.pos > relation_quote.pos or _overlaps(wrong_quote, relation_quote)
+    ):
         return RelationStatus.WRONG
     if relation_quote is None:
         return RelationStatus.MISSING

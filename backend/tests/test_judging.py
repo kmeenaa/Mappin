@@ -172,6 +172,25 @@ def test_reason_free_relation_is_correct_without_reason():
     assert relation_status(None, None, None, reason_needed=False) == RelationStatus.MISSING
 
 
+def test_same_or_overlapping_quote_in_both_slots_is_wrong():
+    # 찾는 LLM이 거꾸로 가르친 말을 맞는 말·틀린 말 양쪽에 적은 경우 (실험 A, Haiku E19). 헷갈림이 되면 AI 학생이 정답을 말함
+    statements = _stmts("메뚜기가 개구리를 잡아먹어.")
+    whole = locate(_q("e1", "메뚜기가 개구리를 잡아먹어."), statements)
+    part = locate(_q("e1", "개구리를 잡아먹어"), statements)
+    assert relation_status(whole, None, whole) == RelationStatus.WRONG  # 똑같은 인용
+    assert relation_status(part, None, whole) == RelationStatus.WRONG  # 틀린 말이 맞는 말을 감쌈 (시작은 더 앞)
+    assert relation_status(whole, None, part) == RelationStatus.WRONG
+
+
+def test_separate_parts_of_one_statement_keep_order():
+    # 한 문장 안에서 고쳐 말한 경우는 겹치지 않으므로 지금처럼 나중 말이 이김
+    statements = _stmts("메뚜기가 개구리를 먹어. 아니 개구리가 메뚜기를 먹어.")
+    wrong = locate(_q("e1", "메뚜기가 개구리를 먹어."), statements)
+    relation = locate(_q("e1", "개구리가 메뚜기를 먹어."), statements)
+    assert relation_status(relation, relation, wrong) == RelationStatus.CORRECT
+    assert relation_status(wrong, wrong, relation) == RelationStatus.WRONG
+
+
 def test_question_state_priority():
     S = RelationStatus
     assert question_state([S.CORRECT, S.CORRECT]) == JudgementState.CORRECT
