@@ -9,6 +9,7 @@ import sys
 
 from app.content_import.reader import SheetFormatError, read_workbook
 from app.content_import.validate import ValidationResult, validate
+from app.models.enums import QuestionPurpose
 
 TABLE_LABELS = {
     "lesson": "차시",
@@ -32,10 +33,13 @@ def _print_issues(result: ValidationResult) -> None:
 
 def _print_summary(result: ValidationResult) -> None:
     b = result.bundle
+    basic = sum(1 for q in b.questions if q["purpose"] == QuestionPurpose.BASIC)
     print(
         f"\n읽은 내용: 차시 {len(b.lessons)}, 핵심 단어 {len(b.keywords)}, 정답 관계 {len(b.relations)}, "
-        f"문항 {len(b.questions)}, 흔한 오개념 {len(b.misconceptions)}, 고정 문장 {len(b.fixed_lines)}"
+        f"문항 {len(b.questions)} (기본 문제 {basic}), 흔한 오개념 {len(b.misconceptions)}, 고정 문장 {len(b.fixed_lines)}"
     )
+    if b.skipped_lessons:
+        print(f"작성 예시라 건너뛴 차시: {', '.join(b.skipped_lessons)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -80,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         line = f"  {TABLE_LABELS[table]}: 추가 {r.inserted}, 덮어씀 {r.updated}, 삭제 {r.deleted}"
         if r.kept:
-            line += f" (쪽지시험 기록이 있어 남겨 둔 것: {', '.join(r.kept)})"
+            line += f" (수업·쪽지시험 기록이 있어 남겨 둔 것: {', '.join(r.kept)})"
         print(line)
     return 0
 

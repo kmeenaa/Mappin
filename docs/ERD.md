@@ -57,6 +57,7 @@ erDiagram
         text word "핵심 단어 (표준)"
         text[] aliases "다른 표현"
         text[] sound_alikes "잘못 들릴 수 있는 말 (STT 보정)"
+        text[] confusables "헷갈리는 말 (되묻기용)"
         text memo
     }
     relation {
@@ -75,11 +76,10 @@ erDiagram
         text answer "정답"
         text answer_reason "정답 이유"
         text qtype "객관식 | 단답형 | OX"
-        jsonb choices "선택지 ㄱ~ㄹ (객관식만)"
+        text purpose "용도: quiz(쪽지 시험) | basic(기본 문제)"
+        jsonb choices "선택지 1~4 (객관식만)"
         text hint_template "힌트 문장 ({단어} 포함 가능)"
         text hint_keyword "힌트가 짚을 단어"
-        bool leak_review_1 "누설 검토 1"
-        bool leak_review_2 "누설 검토 2"
     }
     question_relation {
         text question_id PK, FK
@@ -217,7 +217,7 @@ erDiagram
 
 문항의 "필요한 관계" 칸에는 `R1, R2, R3`처럼 여러 개가 들어가므로 `question_relation`이라는 연결 테이블로 풀었습니다. 문항 하나가 관계 여러 개를 쓰고, 관계 하나가 여러 문항에 쓰이기 때문입니다.
 
-"떠올리기 질문 1~3", "다른 표현", "잘못 들릴 수 있는 말"처럼 개수가 적고 따로 검색할 일이 없는 값은 별도 테이블로 나누지 않고 배열(`text[]`)로 넣었습니다. 객관식 선택지 ㄱ~ㄹ도 같은 이유로 `jsonb` 한 칸에 담습니다(예: `{"ㄱ": "벼 → 개구리 → 뱀", ...}`).
+"떠올리기 질문 1~3", "다른 표현", "잘못 들릴 수 있는 말"처럼 개수가 적고 따로 검색할 일이 없는 값은 별도 테이블로 나누지 않고 배열(`text[]`)로 넣었습니다. 객관식 선택지 1~4도 같은 이유로 `jsonb` 한 칸에 담습니다(예: `{"1": "벼 → 개구리 → 뱀", ...}`).
 
 시트 7 "검증 사례"는 DB에 넣지 않고 테스트 코드에서 파일로 읽는 것을 권합니다. 서비스가 쓰는 데이터가 아니라 판정 로직을 시험하는 데이터이기 때문입니다.
 
