@@ -86,11 +86,38 @@ def test_concept_explanation_column_is_optional(tmp_path):
     build_workbook(example_data(), path)
     wb = load_workbook(path)
     ws = wb["4 문항"]
-    ws.delete_cols(Q_COLS["concept"] + 1)  # 기획팀이 아직 '개념 설명' 칸을 만들지 않은 시트
+    ws.delete_cols(Q_COLS["concept"] + 1)  # 기획팀이 아직 '힌트 문장 2' 칸을 만들지 않은 시트
     wb.save(path)
     rows = read_workbook(path)["4 문항"]
     assert all(r.values["concept_explanation"] is None for r in rows)
     assert all(r.values["purpose"] for r in rows)  # 다른 칸은 그대로 읽힘
+
+
+@pytest.mark.parametrize("header", ["힌트 문장 2 (추가)", "개념 설명"])
+def test_concept_explanation_column_other_names(tmp_path, header):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "sheet.xlsx"
+    build_workbook(example_data(), path)
+    wb = load_workbook(path)
+    wb["4 문항"].cell(row=1, column=Q_COLS["concept"] + 1, value=header)
+    wb.save(path)
+    rows = read_workbook(path)["4 문항"]
+    assert rows[0].values["concept_explanation"].startswith("식물이 만든 양분은")
+
+
+def test_confusables_column_is_optional(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "sheet.xlsx"
+    build_workbook(example_data(), path)
+    wb = load_workbook(path)
+    wb["2 핵심 단어"].delete_cols(5)  # 2026-12-23 시트에서 빠진 '헷갈리는 말 (되묻기용)'
+    wb.save(path)
+    result = validate(read_workbook(path))
+    assert result.errors == []
+    assert all(k["confusables"] == [] for k in result.bundle.keywords)
+    assert result.bundle.keywords[6]["memo"] == "상자 이름으로 쓰일 수 있음"  # 뒤 칸은 그대로 읽힘
 
 
 def test_unknown_purpose_is_an_error(tmp_path):

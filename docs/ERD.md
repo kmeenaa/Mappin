@@ -57,7 +57,7 @@ erDiagram
         text word "핵심 단어 (표준)"
         text[] aliases "다른 표현"
         text[] sound_alikes "잘못 들릴 수 있는 말 (STT 보정)"
-        text[] confusables "헷갈리는 말 (되묻기용)"
+        text[] confusables "헷갈리는 말 (되묻기용, 시트에서 빠짐)"
         text memo
     }
     relation {
@@ -80,7 +80,7 @@ erDiagram
         jsonb choices "선택지 1~4 (객관식만)"
         text hint_template "힌트 문장 ({단어} 포함 가능)"
         text hint_keyword "힌트가 짚을 단어"
-        text concept_explanation "개념 설명 (힌트 2단계)"
+        text concept_explanation "힌트 문장 2 = 개념 설명 (힌트 2단계)"
     }
     question_relation {
         text question_id PK, FK
