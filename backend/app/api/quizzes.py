@@ -8,13 +8,18 @@
 1. 시작: 문항을 모두 미리 판정 → 문항을 골라 AI 학생이 풂
 2. (기본 문제만) 아이가 한 문항씩 O/X로 채점
 3. 맞음이 아니면 다시 설명 → 다시 판정 → AI 학생이 다시 풂 (최대 2번).
-   다시 설명할 때 힌트를 1단계(판서 다시 보기) → 2단계(개념 설명) 순서로 열 수 있음
-4. 끝: 결과 요약. 처음부터 다 맞혔으면 AI 학생이 한 문항을 되묻고, 아이가 답함
+   다시 설명할 때 힌트를 1단계(판서 다시 보기) → 2단계(개념 설명) 순서로 열 수 있음.
+   판정 근거(아이의 말)와 정답 이유는 다시 설명이 끝난 뒤에 공개
+4. 끝: 결과 요약과 통과 여부. 쪽지시험을 처음부터 다 맞혔으면 AI 학생이 한 문항을 되묻고, 아이가 답함
+
+망각(PRD 3-7): 쪽지시험을 시작할 때 '몇 회차 + 앞에서 건너뛴 회차'로 망각률을 찾아(forget_rule),
+틀릴 개수를 정하고 이미 틀리는 문항을 뺀 만큼만 맞힌 문항을 일부러 틀리게 합니다.
+놓친 시험은 건너뛰거나(skip) 날짜를 옮길(postpone) 수 있고, 안 본 채 다음 회차를 시작하면 건너뛴 것으로 칩니다.
 """
 
 import asyncio
 import random
-from datetime import timedelta
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import exists, select
@@ -30,6 +35,7 @@ from app.models import (
     BoardSnapshot,
     Explanation,
     FixedLine,
+    ForgetRule,
     HintUse,
     Judgement,
     Keyword,
@@ -48,15 +54,14 @@ from app.models.enums import (
     AnswerState,
     ChildMark,
     ExplanationPurpose,
-    JudgementState,
     JudgementTrigger,
     LlmRole,
     QuestionPurpose,
     QuizStatus,
 )
 from app.quiz.llms import Llms, get_llms
-from app.quiz.picking import forget_count, pick_forgotten, pick_questions
-from app.quiz.rounds import child_marks
+from app.quiz.picking import forget_count, missed_key, pick_forgotten, pick_questions
+from app.quiz.rounds import FIRST_ROUND, REVISIT_ROUND, child_marks
 from app.quiz.speaker import Speaker, Spoken, same_answer, speak
 from app.schemas import (
     Evidence,
@@ -68,6 +73,7 @@ from app.schemas import (
     HintShown,
     MarkIn,
     MarkResult,
+    PostponeIn,
     QuizFinished,
     QuizItemOut,
     QuizOut,
@@ -98,15 +104,26 @@ def _get_quiz(db: Session, quiz_id: int, *, lock: bool = False) -> Quiz:
     return quiz
 
 
-def _get_item(db: Session, item_id: int) -> tuple[QuizItem, Quiz]:
-    """문항과 그 시험. 같은 시험을 바꾸는 요청이 겹치지 않게 시험을 잠급니다."""
+def _get_item(db: Session, item_id: int, *, followup_ok: bool = False) -> tuple[QuizItem, Quiz]:
+    """문항과 그 시험. 같은 시험을 바꾸는 요청이 겹치지 않게 시험을 잠급니다.
+
+    followup_ok: 끝난 시험의 되묻기 문항도 받습니다 (되묻기 힌트).
+    """
     item = db.get(QuizItem, item_id)
     if item is None:
         raise HTTPException(404, "쪽지시험 문항을 찾을 수 없습니다.")
     quiz = _get_quiz(db, item.quiz_id, lock=True)
-    if quiz.status != QuizStatus.IN_PROGRESS:
-        raise HTTPException(409, "진행 중인 쪽지시험이 아닙니다.")
-    return item, quiz
+    if quiz.status == QuizStatus.IN_PROGRESS:
+        return item, quiz
+    if followup_ok and quiz.status == QuizStatus.DONE and item.is_followup:
+        return item, quiz
+    raise HTTPException(409, "진행 중인 쪽지시험이 아닙니다.")
+
+
+def _today(db: Session, quiz: Quiz):
+    """이 시험을 보는 학생의 오늘 (날짜 건너뛰기 반영)"""
+    session = db.get(TeachingSession, quiz.session_id)
+    return today_for(db.get(Student, session.student_id).day_offset)
 
 
 def _latest(db: Session, item_id: int) -> QuizAnswer:
@@ -152,6 +169,59 @@ def _hint_steps(question: Question) -> int:
 
 def _needs_re_explain(answer: QuizAnswer | None) -> bool:
     return answer is not None and answer.state != AnswerState.CORRECT
+
+
+def _followup_answered(db: Session, item: QuizItem) -> bool:
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    Explanation.quiz_item_id == item.id, Explanation.purpose == ExplanationPurpose.FOLLOWUP
+                )
+            )
+        )
+    )
+
+
+def _wrong_before(db: Session, quiz: Quiz) -> set[str]:
+    """이 수업의 다른 시험에서 AI 학생이 처음에 틀렸던(모름·틀림) 문항. 일부러 틀린(잊음) 문항은 빠집니다."""
+    return set(
+        db.scalars(
+            select(QuizItem.question_id)
+            .join(Quiz, Quiz.id == QuizItem.quiz_id)
+            .join(QuizAnswer, QuizAnswer.quiz_item_id == QuizItem.id)
+            .where(
+                Quiz.session_id == quiz.session_id,
+                Quiz.id != quiz.id,
+                QuizAnswer.attempt_no == 0,
+                QuizAnswer.state.in_([AnswerState.WRONG, AnswerState.UNKNOWN]),
+            )
+        )
+    )
+
+
+def _skip_missed_rounds(db: Session, quiz: Quiz) -> list[int]:
+    """앞 회차 중 안 본 것을 건너뛴 것으로 바꾸고, 건너뛴 회차 번호를 돌려줍니다 (PRD 3-7).
+
+    시작하지 않은 앞 회차만 건너뜀이 됩니다. 시작했으면 다 끝내지 않았어도 본 것으로 칩니다.
+    """
+    missed = []
+    earlier = db.scalars(
+        select(Quiz).where(
+            Quiz.session_id == quiz.session_id, Quiz.round_no >= FIRST_ROUND, Quiz.round_no < quiz.round_no
+        )
+    )
+    for prev in earlier:
+        if prev.status == QuizStatus.SCHEDULED:
+            prev.status = QuizStatus.SKIPPED
+        if prev.status == QuizStatus.SKIPPED:
+            missed.append(prev.round_no)
+    return missed
+
+
+def _forget_rate(db: Session, round_no: int, missed: list[int]) -> Decimal:
+    rule = db.get(ForgetRule, (round_no, missed_key(missed)))
+    return rule.rate if rule is not None else Decimal(0)
 
 
 def _log_speaker(db: Session, spoken: Spoken, speaker: Speaker | None) -> int | None:
@@ -202,7 +272,10 @@ def _mark_result(db: Session, question: Question, answer: QuizAnswer, *, finishe
         ai_correct=ai_correct,
         mark_correct=answer.mark_correct,
         state=answer.state,
-        evidence=_evidence(db.get(Judgement, answer.judgement_id) if answer.judgement_id else None),
+        # 근거는 정답 이유처럼 맞음이 되었거나 다시 설명이 끝난 뒤에 공개합니다 (판서를 숨긴 채 다시 설명하게)
+        evidence=_evidence(db.get(Judgement, answer.judgement_id) if answer.judgement_id else None)
+        if (solved or gave_up)
+        else [],
         ai_line=_fixed_line(db, FORGOT_SITUATION, FORGOT_LINE) if answer.state == AnswerState.FORGOTTEN else None,
         can_re_explain=left > 0,
         re_explains_left=left,
@@ -241,11 +314,36 @@ def _followup_out(db: Session, quiz: Quiz) -> FollowupOut | None:
     item = db.scalar(select(QuizItem).where(QuizItem.quiz_id == quiz.id, QuizItem.is_followup.is_(True)))
     if item is None:
         return None
-    answered = db.scalar(
-        select(exists().where(Explanation.quiz_item_id == item.id, Explanation.purpose == ExplanationPurpose.FOLLOWUP))
-    )
+    answered = _followup_answered(db, item)
+    seen = _hints_seen(db, item.id)
+    steps = _hint_steps(db.get(Question, item.question_id))
     line = fill(_fixed_line(db, FOLLOWUP_SITUATION, FOLLOWUP_LINE), 번호=str(item.position))
-    return FollowupOut(item_id=item.id, position=item.position, line=line, answered=bool(answered))
+    return FollowupOut(
+        item_id=item.id,
+        position=item.position,
+        line=line,
+        answered=answered,
+        hints=[HintShown(step=h.hint_no, text=h.shown_text) for h in seen],
+        can_hint=not answered and len(seen) < steps,
+        hint_steps=steps,
+    )
+
+
+def _pick_followup(db: Session, quiz: Quiz, quiz_items: list[QuizItem]) -> QuizItem:
+    """되물을 문항: 전에 틀렸던 내용(같은 관계)과 관련된 문항을 먼저, 없으면 아무 문항 (PRD 3-7)."""
+    wrong = _wrong_before(db, quiz)
+    wrong_relations = set(
+        db.scalars(select(QuestionRelation.relation_id).where(QuestionRelation.question_id.in_(wrong)))
+    ) if wrong else set()
+    related = [
+        item
+        for item in quiz_items
+        if item.question_id in wrong
+        or wrong_relations & set(
+            db.scalars(select(QuestionRelation.relation_id).where(QuestionRelation.question_id == item.question_id))
+        )
+    ]
+    return random.Random(quiz.id).choice(related or quiz_items)
 
 
 def _quiz_out(db: Session, quiz: Quiz) -> QuizOut:
@@ -309,12 +407,13 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
     틀린 문항의 정답은 어느 쪽이든 다시 설명이 끝난 뒤(또는 시험이 끝난 뒤)에 공개합니다.
     """
     quiz = _get_quiz(db, quiz_id, lock=True)
+    if quiz.status == QuizStatus.SKIPPED:
+        raise HTTPException(409, "건너뛴 쪽지시험입니다.")
     if quiz.status != QuizStatus.SCHEDULED:
         return _quiz_out(db, quiz)
 
     session = db.get(TeachingSession, quiz.session_id)
-    student = db.get(Student, session.student_id)
-    if quiz.due_date > today_for(student.day_offset):
+    if quiz.due_date > _today(db, quiz):
         raise HTTPException(409, f"{quiz.due_date}부터 볼 수 있는 쪽지시험입니다.")
     config = db.get(QuizRoundConfig, quiz.round_no)
     is_basic = child_marks(quiz.round_no)
@@ -347,11 +446,16 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
         )
     )
     states = {q: j.state for q, j in judgements.items()}
-    chosen = pick_questions(states, count=config.question_count, used_before=used_before, rng=rng)
+    may_repeat = _wrong_before(db, quiz) if quiz.round_no == REVISIT_ROUND else set()
+    chosen = pick_questions(
+        states, count=config.question_count, used_before=used_before, rng=rng, may_repeat=may_repeat
+    )
     misconceptions = {q: _misconception(db, q) for q in chosen}
+    missed = [] if is_basic else _skip_missed_rounds(db, quiz)
     forgotten = pick_forgotten(
-        [q for q in chosen if states[q] == JudgementState.CORRECT and misconceptions[q] is not None],
-        count=forget_count(config.forget_rate, len(chosen)),
+        {q: states[q] for q in chosen},
+        [q for q in chosen if misconceptions[q] is not None],
+        target=forget_count(_forget_rate(db, quiz.round_no, missed), len(chosen), rng),
         rng=rng,
     )
 
@@ -421,15 +525,19 @@ def mark_item(item_id: int, body: MarkIn, db: Session = Depends(get_db)) -> Mark
 def use_hint(item_id: int, body: HintIn, db: Session = Depends(get_db)) -> HintOut:
     """다시 설명할 문항에서 힌트 보기. 1단계(판서 다시 보기)를 본 뒤에 2단계(개념 설명)가 열립니다.
 
-    결과가 공개되고 맞음이 아닌 문항에서만 볼 수 있습니다. 이미 본 단계를 다시 부르면 같은 글을 돌려줍니다.
+    결과가 공개되고 맞음이 아닌 문항, 그리고 답하기 전의 되묻기 문항에서 볼 수 있습니다.
+    이미 본 단계를 다시 부르면 같은 글을 돌려줍니다.
     """
-    item, quiz = _get_item(db, item_id)
+    item, quiz = _get_item(db, item_id, followup_ok=True)
     question = db.get(Question, item.question_id)
     steps = _hint_steps(question)
     seen = {h.hint_no: h for h in _hints_seen(db, item.id)}
     if body.step in seen:
         return HintOut(step=body.step, text=seen[body.step].shown_text, hints_left=steps - len(seen))
-    if not _needs_re_explain(_revealed(db, item, quiz)):
+    if quiz.status == QuizStatus.DONE:  # 되묻기 문항
+        if _followup_answered(db, item):
+            raise HTTPException(409, "이미 답한 질문이에요.")
+    elif not _needs_re_explain(_revealed(db, item, quiz)):
         raise HTTPException(409, "힌트는 AI 학생이 맞히지 못한 문항을 다시 설명할 때 볼 수 있어요.")
     if body.step == CONCEPT_STEP:
         if 1 not in seen:
@@ -551,6 +659,8 @@ def finish_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizFinished:
     quiz = _get_quiz(db, quiz_id, lock=True)
     if quiz.status == QuizStatus.SCHEDULED:
         raise HTTPException(409, "아직 시작하지 않은 쪽지시험입니다.")
+    if quiz.status == QuizStatus.SKIPPED:
+        raise HTTPException(409, "건너뛴 쪽지시험입니다.")
 
     quiz_items = _items(db, quiz.id)
     if quiz.status == QuizStatus.IN_PROGRESS:
@@ -560,13 +670,13 @@ def finish_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizFinished:
             raise HTTPException(409, f"아직 채점하지 않은 문항이 있어요: {', '.join(unmarked)}번")
         for item in quiz_items:
             item.final_state = latest[item.id].state
-        if quiz_items and all(
+        all_correct = quiz_items and all(
             latest[i.id].attempt_no == 0 and latest[i.id].state == AnswerState.CORRECT for i in quiz_items
-        ):
-            random.Random(quiz.id).choice(quiz_items).is_followup = True
+        )
+        if all_correct and not child_marks(quiz.round_no):  # 되묻기는 쪽지시험에서만
+            _pick_followup(db, quiz, quiz_items).is_followup = True
         quiz.status = QuizStatus.DONE
         quiz.finished_at = now_kst()
-        _schedule_next_round(db, quiz)
         db.commit()
 
     results = []
@@ -590,58 +700,35 @@ def finish_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizFinished:
         )
     next_quiz = db.scalar(select(Quiz).where(Quiz.session_id == quiz.session_id, Quiz.round_no == quiz.round_no + 1))
     followup = _followup_out(db, quiz)
+    resolved = all(r.final_state == AnswerState.CORRECT or r.re_explains >= MAX_RE_EXPLAIN for r in results)
     return QuizFinished(
         quiz_id=quiz.id,
         status=quiz.status,
         items=results,
-        all_correct_first_try=followup is not None,
+        all_correct_first_try=bool(results) and all(r.first_state == AnswerState.CORRECT for r in results),
+        passed=resolved and (followup is None or followup.answered),
         followup=followup,
         next_quiz=QuizScheduled.model_validate(next_quiz) if next_quiz else None,
     )
 
 
-def _schedule_next_round(db: Session, quiz: Quiz) -> None:
-    """다음 회차(1일·7일·30일 뒤)를 예약합니다. 날짜는 수업한 날 기준이고, 이미 있으면 그대로 둡니다."""
-    this_round = db.get(QuizRoundConfig, quiz.round_no)
-    next_round = db.get(QuizRoundConfig, quiz.round_no + 1)
-    if next_round is None:
-        return
-    already = db.scalar(
-        select(exists().where(Quiz.session_id == quiz.session_id, Quiz.round_no == next_round.round_no))
-    )
-    if already:
-        return
-    lesson_day = quiz.due_date - timedelta(days=this_round.day_after)
-    db.add(
-        Quiz(
-            session_id=quiz.session_id,
-            round_no=next_round.round_no,
-            due_date=lesson_day + timedelta(days=next_round.day_after),
-        )
-    )
-    db.flush()
-
-
 @quizzes.post("/{quiz_id}/followup", status_code=201, response_model=FollowupAnswered)
-def answer_followup(
-    quiz_id: int, body: ExplanationCreate, db: Session = Depends(get_db), llms: Llms = Depends(get_llms)
-) -> FollowupAnswered:
-    """AI 학생이 되물은 질문("근데 3번은 왜 그런 거예요?")에 대한 아이의 답을 저장하고 판정해 둡니다."""
+def answer_followup(quiz_id: int, body: ExplanationCreate, db: Session = Depends(get_db)) -> FollowupAnswered:
+    """AI 학생이 되물은 질문("근데 3번은 왜 그런 거예요?")에 대한 아이의 답을 저장합니다.
+
+    PRD 3-7: 설명이 맞는지 판정하지 않고, AI 학생의 지식도 바꾸지 않습니다. 기록으로만 남깁니다.
+    """
     quiz = _get_quiz(db, quiz_id, lock=True)
     if quiz.status != QuizStatus.DONE:
         raise HTTPException(409, "쪽지시험을 끝낸 뒤에 답할 수 있어요.")
     item = db.scalar(select(QuizItem).where(QuizItem.quiz_id == quiz.id, QuizItem.is_followup.is_(True)))
     if item is None:
         raise HTTPException(409, "AI 학생이 되물은 질문이 없습니다.")
-    answered = db.scalar(
-        select(exists().where(Explanation.quiz_item_id == item.id, Explanation.purpose == ExplanationPurpose.FOLLOWUP))
-    )
-    if answered:
+    if _followup_answered(db, item):
         raise HTTPException(409, "이미 답했습니다.")
 
-    session = db.get(TeachingSession, quiz.session_id)
     explanation = Explanation(
-        session_id=session.id,
+        session_id=quiz.session_id,
         quiz_item_id=item.id,
         purpose=ExplanationPurpose.FOLLOWUP,
         input_type=body.input_type,
@@ -650,14 +737,43 @@ def answer_followup(
         final_text=body.final_text.strip(),
     )
     db.add(explanation)
-    db.flush()
-
-    finder = llms.finder_for(db, session.lesson_id)
-    prepared = prepare(db, session_id=session.id, question_id=item.question_id)
-    judged = asyncio.run(run(prepared, finder))
-    try:
-        state = save(db, judged, quiz_id=quiz.id, trigger=JudgementTrigger.FOLLOWUP, finder=finder).state
-    except FinderUnavailable:
-        state = None  # 답은 저장되었으니 판정 실패는 기록만 남깁니다
     db.commit()
-    return FollowupAnswered(explanation_id=explanation.id, state=state)
+    return FollowupAnswered(explanation_id=explanation.id)
+
+
+# ── 놓친 쪽지시험 (PRD 3-7) ─────────────────────────────
+
+
+@quizzes.post("/{quiz_id}/skip", response_model=QuizScheduled)
+def skip_quiz(quiz_id: int, db: Session = Depends(get_db)) -> QuizScheduled:
+    """놓친 시험 건너뛰기. 볼 날이 되었고 아직 시작하지 않은 시험만 건너뛸 수 있습니다.
+
+    건너뛴 회차는 다시 묻지 않고(홈 목록에서 빠짐), 다음 회차의 망각률을 정할 때 반영됩니다.
+    이미 건너뛰었으면 그대로 돌려줍니다.
+    """
+    quiz = _get_quiz(db, quiz_id, lock=True)
+    if quiz.status == QuizStatus.SKIPPED:
+        return QuizScheduled.model_validate(quiz)
+    if quiz.status != QuizStatus.SCHEDULED:
+        raise HTTPException(409, "이미 시작한 쪽지시험은 건너뛸 수 없어요.")
+    if quiz.due_date > _today(db, quiz):
+        raise HTTPException(409, "아직 볼 날이 되지 않은 쪽지시험이에요.")
+    quiz.status = QuizStatus.SKIPPED
+    db.commit()
+    return QuizScheduled.model_validate(quiz)
+
+
+@quizzes.post("/{quiz_id}/postpone", response_model=QuizScheduled)
+def postpone_quiz(quiz_id: int, body: PostponeIn, db: Session = Depends(get_db)) -> QuizScheduled:
+    """다음에 풀기: 볼 날을 뒤로 옮깁니다. 오늘보다 뒤이고, 다음 회차 날짜보다 앞이어야 합니다."""
+    quiz = _get_quiz(db, quiz_id, lock=True)
+    if quiz.status != QuizStatus.SCHEDULED:
+        raise HTTPException(409, "시작하기 전인 쪽지시험만 날짜를 옮길 수 있어요.")
+    if body.due_date <= _today(db, quiz):
+        raise HTTPException(409, "오늘보다 뒤의 날짜로만 옮길 수 있어요.")
+    next_quiz = db.scalar(select(Quiz).where(Quiz.session_id == quiz.session_id, Quiz.round_no == quiz.round_no + 1))
+    if next_quiz is not None and body.due_date >= next_quiz.due_date:
+        raise HTTPException(409, f"다음 회차({next_quiz.due_date}) 전 날짜로만 옮길 수 있어요.")
+    quiz.due_date = body.due_date
+    db.commit()
+    return QuizScheduled.model_validate(quiz)

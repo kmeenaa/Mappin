@@ -54,7 +54,7 @@ def read_home(student_id: int, db: Session = Depends(get_db)) -> HomeOut:
         .join(TeachingSession, Quiz.session_id == TeachingSession.id)
         .where(
             TeachingSession.student_id == student_id,
-            Quiz.status != QuizStatus.DONE,
+            Quiz.status.in_([QuizStatus.SCHEDULED, QuizStatus.IN_PROGRESS]),  # 끝냈거나 건너뛴 시험은 빠짐
             Quiz.due_date <= today,
         )
         .order_by(Quiz.due_date, Quiz.id)

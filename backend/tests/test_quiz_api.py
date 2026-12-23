@@ -2,6 +2,7 @@
 
 기본 문제(0회차): 시작 → 아이 채점 → 다시 설명 → 끝
 쪽지시험(1회차~): 시작하면 채점돼 있음 → 다시 설명과 2단계 힌트 → 끝 → 되묻기, 그리고 망각과 LLM 실패
+놓친 쪽지시험: 건너뛰기, 날짜 옮기기, 안 본 채 다음 회차를 시작하면 건너뜀
 
 가르친 내용(아래 TEACH_*)으로 정해지는 상태:
   TQ1 (TR1 벼-메뚜기)          → 맞음    (판서 선 + 설명에 이유까지)
@@ -16,7 +17,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.judging.cases import parse_lines
 from app.judging.service import default_finder
@@ -24,6 +25,7 @@ from app.main import app
 from app.models import (
     BoardSnapshot,
     Explanation,
+    ForgetRule,
     Judgement,
     Keyword,
     LlmCall,
@@ -50,7 +52,7 @@ from app.models.enums import (
 )
 from app.korean import fill
 from app.quiz.llms import Llms, get_llms
-from app.quiz.picking import forget_count, pick_forgotten, pick_questions
+from app.quiz.picking import forget_count, missed_key, pick_forgotten, pick_questions
 from app.quiz.speaker import check_spoken, same_answer
 from tests.judging_data import R, WORD_TERMS
 
@@ -99,6 +101,9 @@ def quiz_setup(db, lesson):
     db.add(Misconception(id="TM1", question_id="TQ1", belief="식물도 흙에서 먹이를 먹는다", wrong_answer="X",
                          wrong_reason="벼는 흙에서 양분을 먹는 것 같아요."))
 
+    for rule in db.scalars(select(ForgetRule)):  # 망각은 망각 테스트에서만 켭니다 (테스트가 끝나면 되돌아감)
+        rule.rate = Decimal(0)
+
     student = Student(nickname="민지", grade=5, day_offset=0)
     db.add(student)
     db.flush()
@@ -135,8 +140,8 @@ def basic_id(client, db, quiz_setup):
     return res.json()["basic_quiz"]["id"]
 
 
-def _start(client, student_id: int, quiz_id: int) -> dict:
-    client.post(f"/dev/students/{student_id}/skip-days", json={"days": 1})
+def _start(client, student_id: int, quiz_id: int, days: int = 1) -> dict:
+    client.post(f"/dev/students/{student_id}/skip-days", json={"days": days})
     res = client.post(f"/quizzes/{quiz_id}/start")
     assert res.status_code == 200, res.text
     return res.json()
@@ -172,6 +177,11 @@ def test_finish_session_makes_basic_set_and_first_quiz(client, db, quiz_setup):
     assert quiz["round_no"] == 1 and quiz["kind"] == "quiz"
     assert date.fromisoformat(quiz["due_date"]) == date.fromisoformat(basic["due_date"]) + timedelta(days=1)
     assert client.post(f"/sessions/{session.id}/finish").json() == body  # 다시 불러도 같음
+
+    # 7일·30일 시험도 수업을 끝낼 때 함께 예약됨 (앞 회차를 건너뛰어도 남음)
+    lesson_day = date.fromisoformat(basic["due_date"])
+    later = db.scalars(select(Quiz).where(Quiz.session_id == session.id).order_by(Quiz.round_no)).all()
+    assert [(q.round_no, (q.due_date - lesson_day).days) for q in later] == [(0, 0), (1, 1), (2, 7), (3, 30)]
 
     home = client.get(f"/students/{student.id}/home").json()
     assert [(q["quiz_id"], q["kind"]) for q in home["due_quizzes"]] == [(basic["id"], "basic")]  # 오늘은 기본 문제만
@@ -223,7 +233,7 @@ def test_basic_mark_reveals_state_and_evidence(client, basic_id):
     confused = client.post(f"/quiz-items/{items['TQ2']['item_id']}/mark", json={"mark": "O"}).json()
     assert confused["state"] == "confused" and confused["ai_correct"] and confused["mark_correct"]
     assert confused["correct_answer"] == "2" and confused["answer_reason"] is None  # 이유는 아직 숨김
-    assert {"kind": "relation", "source": "board", "text": "메뚜기 -잡아먹혀요-> 개구리"} in confused["evidence"]
+    assert confused["evidence"] == [] and unknown["evidence"] == []  # 근거도 다시 설명이 끝날 때까지 숨김
 
     assert client.post(f"/quiz-items/{items['TQ4']['item_id']}/mark", json={"mark": "V"}).status_code == 422
 
@@ -260,6 +270,7 @@ def test_basic_re_explain_limit_then_answer_revealed(client, basic_id):
     last = client.post(f"/quiz-items/{item_id}/mark", json={"mark": "O"}).json()
     assert last["state"] == "confused" and last["re_explains_left"] == 0 and not last["can_re_explain"]
     assert last["correct_answer"] == "2" and last["answer_reason"] == "TQ2 정답 이유"  # 2번 다 쓰면 공개
+    assert {"kind": "relation", "source": "board", "text": "메뚜기 -잡아먹혀요-> 개구리"} in last["evidence"]
     res = client.post(f"/quiz-items/{item_id}/re-explain", json=_text("한 번 더"))
     assert res.status_code == 409 and "2번까지" in res.json()["detail"]
 
@@ -273,7 +284,8 @@ def test_basic_finish_needs_every_mark(client, quiz_id, basic_id):
         client.post(f"/quiz-items/{items[qid]['item_id']}/mark", json={"mark": "X"})
 
     body = client.post(f"/quizzes/{basic_id}/finish").json()
-    assert body["status"] == "done"
+    assert body["status"] == "done" and body["passed"] is False  # 다시 설명하지 않은 문항이 있음
+    assert body["followup"] is None  # 기본 문제는 되묻지 않음
     marks = {r["prompt"]: r["mark_correct"] for r in body["items"]}
     assert marks[PROMPTS["TQ1"]] is True and marks[PROMPTS["TQ2"]] is False  # TQ2는 AI가 맞혔는데 X
     assert body["next_quiz"]["id"] == quiz_id  # 다음은 이미 예약된 1일차 쪽지시험
@@ -300,6 +312,7 @@ def test_quiz_arrives_graded(client, db, quiz_setup, quiz_id):
     unknown = items["TQ3"]["result"]
     assert unknown["state"] == "unknown" and unknown["can_re_explain"] and items["TQ3"]["can_hint"]
     assert unknown["correct_answer"] is None and unknown["answer_reason"] is None  # 다시 설명이 끝날 때까지 숨김
+    assert unknown["evidence"] == [] and correct["evidence"]  # 근거도 맞음일 때만 바로 보임
 
     confused = items["TQ2"]["result"]
     assert confused["state"] == "confused" and confused["correct_answer"] == "2" and confused["answer_reason"] is None
@@ -326,6 +339,7 @@ def test_quiz_finish_without_marks_and_schedules_next_round(client, db, quiz_set
     assert done.status_code == 200, done.text
     body = done.json()
     assert body["status"] == "done" and body["all_correct_first_try"] is False and body["followup"] is None
+    assert body["passed"] is False
     finals = {r["prompt"]: r["final_state"] for r in body["items"]}
     assert finals[PROMPTS["TQ1"]] == "correct" and finals[PROMPTS["TQ3"]] == "unknown"
     assert all(r["correct_answer"] for r in body["items"]) and all(r["mark_correct"] is None for r in body["items"])
@@ -340,6 +354,7 @@ def test_quiz_finish_without_marks_and_schedules_next_round(client, db, quiz_set
     assert client.post(f"/quizzes/{quiz_id}/finish").json() == body  # 다시 불러도 같음
     revealed = _by_question(client.get(f"/quizzes/{quiz_id}").json())["TQ3"]
     assert revealed["result"]["correct_answer"] == "뱀" and revealed["result"]["can_re_explain"] is False
+    assert revealed["result"]["answer_reason"] == "TQ3 정답 이유" and "evidence" in revealed["result"]
     assert revealed["can_hint"] is False  # 끝난 시험은 힌트도 닫힘
 
 
@@ -353,13 +368,26 @@ def test_all_correct_first_try_gets_followup(client, db, quiz_setup, quiz_id):
     body = client.post(f"/quizzes/{quiz_id}/finish").json()
     assert body["all_correct_first_try"] is True
     assert body["followup"]["line"] == "저 다 맞았어요! 근데 1번은 왜 그런 거예요?"
-    assert body["followup"]["answered"] is False
+    assert body["followup"]["answered"] is False and body["followup"]["can_hint"] is True
+    assert body["passed"] is False  # 되묻기에 답해야 통과
 
+    # 되묻기에 답하기 전에는 힌트를 볼 수 있음
+    item_id = body["followup"]["item_id"]
+    hint = client.post(f"/quiz-items/{item_id}/hints", json={"step": 1})
+    assert hint.status_code == 200, hint.text
+    assert hint.json()["text"] == "판서를 처음부터 천천히 다시 따라가 볼래?"  # 뱀 카드는 없음
+    assert client.get(f"/quizzes/{quiz_id}").json()["followup"]["hints"][0]["step"] == 1
+
+    judged_before = db.scalar(select(func.count()).select_from(Judgement))
     res = client.post(f"/quizzes/{quiz_id}/followup", json=_text("메뚜기는 양분을 못 만들어서 벼를 먹거든."))
     assert res.status_code == 201, res.text
-    assert res.json()["state"] == "correct"
+    assert set(res.json()) == {"explanation_id"}  # 판정하지 않고 기록만
+    assert db.scalar(select(func.count()).select_from(Judgement)) == judged_before
     assert client.post(f"/quizzes/{quiz_id}/followup", json=_text("또")).status_code == 409
-    assert client.get(f"/quizzes/{quiz_id}").json()["followup"]["answered"] is True
+    after = client.get(f"/quizzes/{quiz_id}").json()["followup"]
+    assert after["answered"] is True and after["can_hint"] is False
+    assert client.post(f"/quiz-items/{item_id}/hints", json={"step": 2}).status_code == 409  # 답한 뒤엔 닫힘
+    assert client.post(f"/quizzes/{quiz_id}/finish").json()["passed"] is True
 
 
 # ── 힌트: 1단계 판서 다시 보기 → 2단계 개념 설명 ──────────
@@ -405,7 +433,7 @@ def test_hints_open_in_two_steps(client, db, quiz_setup, quiz_id):
 def test_forgotten_item_uses_misconception_and_only_new_explanation(client, db, quiz_setup, quiz_id):
     student, _ = quiz_setup
     _only(db, "TQ1")
-    db.get(QuizRoundConfig, 1).forget_rate = Decimal("1")  # 테스트가 끝나면 되돌아감
+    db.get(ForgetRule, (1, "")).rate = Decimal("1")  # 테스트가 끝나면 되돌아감
     db.flush()
 
     item = _start(client, student.id, quiz_id)["items"][0]
@@ -417,6 +445,93 @@ def test_forgotten_item_uses_misconception_and_only_new_explanation(client, db, 
     # 수업 때 설명으로는 맞음이지만, 잊은 문항은 다시 설명만 보므로 모름이 됩니다
     again = client.post(f"/quiz-items/{item['item_id']}/re-explain", json=_text("음 잘 모르겠어")).json()
     assert again["ai_answer"] == "모르겠어요"
+
+
+def test_forget_rate_rises_when_earlier_round_skipped(client, db, quiz_setup, quiz_id):
+    """1회차를 안 본 채 7일째 시험을 시작하면 1회차는 건너뜀이 되고, '1회차 건너뜀' 망각률을 씁니다."""
+    student, session = quiz_setup
+    _only(db, "TQ1")
+    db.get(ForgetRule, (2, "1")).rate = Decimal("1")  # 다른 규칙은 0 (테스트가 끝나면 되돌아감)
+    db.flush()
+    round2 = db.scalar(select(Quiz).where(Quiz.session_id == session.id, Quiz.round_no == 2))
+
+    item = _start(client, student.id, round2.id, days=7)["items"][0]
+    assert item["result"]["state"] == "forgotten"
+    assert db.get(Quiz, quiz_id).status == QuizStatus.SKIPPED
+    assert client.post(f"/quizzes/{quiz_id}/start").status_code == 409  # 건너뛴 시험은 다시 못 봄
+
+
+def test_started_earlier_round_counts_as_taken(client, db, quiz_setup, quiz_id):
+    student, session = quiz_setup
+    _only(db, "TQ1")
+    db.get(ForgetRule, (2, "1")).rate = Decimal("1")
+    db.flush()
+    _start(client, student.id, quiz_id)  # 1회차를 시작만 하고 끝내지 않음
+    round2 = db.scalar(select(Quiz).where(Quiz.session_id == session.id, Quiz.round_no == 2))
+
+    item = _start(client, student.id, round2.id, days=6)["items"][0]
+    assert item["result"]["state"] == "correct"  # 1회차는 본 것으로 쳐서 (2, "") 규칙 = 0%
+    assert db.get(Quiz, quiz_id).status == QuizStatus.IN_PROGRESS
+
+
+def test_skip_missed_quiz(client, db, quiz_setup, quiz_id):
+    student, _ = quiz_setup
+    early = client.post(f"/quizzes/{quiz_id}/skip")
+    assert early.status_code == 409 and "볼 날" in early.json()["detail"]
+
+    client.post(f"/dev/students/{student.id}/skip-days", json={"days": 2})  # 하루 놓침
+    home = client.get(f"/students/{student.id}/home").json()
+    assert [(q["quiz_id"], q["is_overdue"]) for q in home["due_quizzes"] if q["kind"] == "quiz"] == [(quiz_id, True)]
+
+    res = client.post(f"/quizzes/{quiz_id}/skip")
+    assert res.status_code == 200, res.text
+    assert res.json()["status"] == "skipped"
+    assert client.post(f"/quizzes/{quiz_id}/skip").json() == res.json()  # 다시 불러도 같음
+    home = client.get(f"/students/{student.id}/home").json()
+    assert quiz_id not in [q["quiz_id"] for q in home["due_quizzes"]]  # 건너뛴 시험은 홈에서 빠짐
+    assert client.post(f"/quizzes/{quiz_id}/start").status_code == 409
+    assert client.post(f"/quizzes/{quiz_id}/finish").status_code == 409
+
+
+def test_postpone_missed_quiz(client, db, quiz_setup, quiz_id):
+    student, session = quiz_setup
+    client.post(f"/dev/students/{student.id}/skip-days", json={"days": 2})
+    today = db.get(Quiz, quiz_id).due_date + timedelta(days=1)
+    round2 = db.scalar(select(Quiz).where(Quiz.session_id == session.id, Quiz.round_no == 2))
+
+    res = client.post(f"/quizzes/{quiz_id}/postpone", json={"due_date": str(today)})
+    assert res.status_code == 409 and "오늘보다 뒤" in res.json()["detail"]
+    res = client.post(f"/quizzes/{quiz_id}/postpone", json={"due_date": str(round2.due_date)})
+    assert res.status_code == 409 and "다음 회차" in res.json()["detail"]
+
+    new_day = today + timedelta(days=2)
+    res = client.post(f"/quizzes/{quiz_id}/postpone", json={"due_date": str(new_day)})
+    assert res.status_code == 200, res.text
+    assert res.json()["due_date"] == str(new_day) and res.json()["status"] == "scheduled"
+    home = client.get(f"/students/{student.id}/home").json()
+    assert quiz_id not in [q["quiz_id"] for q in home["due_quizzes"]]  # 오늘 볼 목록에서 빠짐
+
+    _start(client, student.id, quiz_id, days=2)
+    assert client.post(f"/quizzes/{quiz_id}/postpone", json={"due_date": str(new_day)}).status_code == 409
+    assert client.post(f"/quizzes/{quiz_id}/skip").status_code == 409  # 시작한 시험은 건너뛸 수 없음
+
+
+def test_followup_prefers_what_was_wrong_before(client, db, quiz_setup, quiz_id):
+    """1회차에 TQ3을 틀렸다가 다시 설명해서 고친 뒤, 7일째에 다 맞히면 TQ3을 되묻습니다."""
+    student, session = quiz_setup
+    _only(db, "TQ1", "TQ3")
+    items = _by_question(_start(client, student.id, quiz_id))
+    assert items["TQ3"]["result"]["state"] == "unknown"
+    client.post(f"/quiz-items/{items['TQ3']['item_id']}/re-explain",
+                json=_text("뱀도 양분을 못 만들어서 개구리를 잡아먹어."))
+    client.post(f"/quizzes/{quiz_id}/finish")
+
+    round2 = db.scalar(select(Quiz).where(Quiz.session_id == session.id, Quiz.round_no == 2))
+    quiz = _start(client, student.id, round2.id, days=6)
+    tq3 = _by_question(quiz)["TQ3"]
+    assert tq3["result"]["state"] == "correct"
+    body = client.post(f"/quizzes/{round2.id}/finish").json()
+    assert body["all_correct_first_try"] is True and body["followup"]["position"] == tq3["position"]
 
 
 # ── LLM 실패와 말하는 LLM 검사 ─────────────────────────
@@ -472,9 +587,30 @@ def test_pick_questions_includes_taught_and_avoids_repeats():
     assert len(pick_questions(states, count=10, used_before=set(), rng=random.Random(0))) == 8
 
 
+def test_pick_questions_may_repeat_wrong_before():
+    states = {f"Q{i}": JudgementState.CORRECT for i in range(1, 8)}
+    for seed in range(20):
+        chosen = pick_questions(states, count=3, used_before={"Q1", "Q2", "Q3", "Q4"}, rng=random.Random(seed),
+                                may_repeat={"Q1"})
+        assert set(chosen) <= {"Q1", "Q5", "Q6", "Q7"}  # 전에 틀린 Q1은 새 문항처럼, Q2~Q4는 빠짐
+
+
 def test_forgetting_counts():
-    assert [forget_count(r, 5) for r in (0, Decimal("0.3"), Decimal("0.5"), 1)] == [0, 2, 3, 5]
-    assert pick_forgotten(["Q1", "Q2"], count=5, rng=random.Random(0)) == {"Q1", "Q2"}
+    # 나누어떨어지면 그대로
+    assert [forget_count(r, 5, random.Random(0)) for r in (0, Decimal("0.4"), 1)] == [0, 2, 5]
+    # 30% × 5문항 = 1.5개 → 1개와 2개가 절반쯤씩
+    counts = [forget_count(Decimal("0.3"), 5, random.Random(seed)) for seed in range(400)]
+    assert set(counts) == {1, 2} and 150 < counts.count(2) < 250
+    assert {forget_count(Decimal("0.1"), 5, random.Random(seed)) for seed in range(50)} == {0, 1}
+
+    C, U, W, F = JudgementState.CORRECT, JudgementState.UNKNOWN, JudgementState.WRONG, JudgementState.CONFUSED
+    rng = random.Random(0)
+    # 이미 틀리는 문항(모름·틀림)이 목표를 채우면 일부러 틀리지 않음. 헷갈림은 답을 맞히므로 세지 않음
+    assert pick_forgotten({"Q1": C, "Q2": U, "Q3": W, "Q4": F}, {"Q1"}, target=2, rng=rng) == set()
+    assert pick_forgotten({"Q1": C, "Q2": U, "Q4": F}, {"Q1", "Q4"}, target=2, rng=rng) == {"Q1"}
+    # 오개념이 있는 맞음 문항만, 있는 만큼만
+    assert pick_forgotten({"Q1": C, "Q2": C}, {"Q1"}, target=5, rng=rng) == {"Q1"}
+    assert missed_key([2, 1]) == "1,2" and missed_key([]) == ""
 
 
 def test_fill_josa():

@@ -125,9 +125,22 @@ class QuizRoundConfig(Base):
     round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     day_after: Mapped[int] = mapped_column(Integer)  # 수업 며칠 뒤 (0, 1, 7, 30)
     question_count: Mapped[int] = mapped_column(SmallInteger, server_default=text("5"))
-    forget_rate: Mapped[Decimal] = mapped_column(
-        Numeric(4, 3), server_default=text("0")
-    )  # 0.300 = 30%
+
+
+class ForgetRule(Base):
+    """망각률 (PRD 3-7). 몇 회차인지와 앞에서 건너뛴 회차로 찾습니다. 없으면 잊지 않습니다(0%).
+
+    예: (3, "1", 0.400) = 30일째 시험인데 1일째를 건너뛰었으면 40%를 잊음
+    """
+
+    __tablename__ = "forget_rule"
+
+    round_no: Mapped[int] = mapped_column(
+        SmallInteger, ForeignKey("quiz_round_config.round_no"), primary_key=True
+    )
+    # 앞에서 건너뛴 회차를 작은 수부터 쉼표로. 다 봤으면 빈 문자열
+    missed_rounds: Mapped[str] = mapped_column(Text, primary_key=True, server_default=text("''"))
+    rate: Mapped[Decimal] = mapped_column(Numeric(4, 3))  # 0.300 = 30%
 
 
 class Quiz(Base):

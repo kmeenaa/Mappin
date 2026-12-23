@@ -19,6 +19,7 @@ from app.models.usage import (
     QuizAnswer,
     QuizItem,
     QuizRoundConfig,
+    ForgetRule,
     Student,
     TeachingSession,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "QuizAnswer",
     "QuizItem",
     "QuizRoundConfig",
+    "ForgetRule",
     "Relation",
     "Student",
     "TeachingSession",
