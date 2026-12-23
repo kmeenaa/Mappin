@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.judging.cases import KOREAN, STATE_NAMES, parse_lines, run_cases
 from app.judging.finder import call_finder
 from app.judging.quotes import locate
-from app.judging.rules import RelationStatus, evaluate, question_state, relation_status
+from app.judging.rules import RelationInfo, RelationStatus, evaluate, question_state, relation_status
 from app.judging.service import FinderUnavailable, judge_question
 from app.judging.statements import Statement, board_statements, board_texts, in_order
 from app.models import (
@@ -145,6 +145,31 @@ def test_later_statement_wins():
     assert relation_status(None, None, first_wrong) == RelationStatus.WRONG
     assert relation_status(relation, None, None) == RelationStatus.NO_REASON
     assert relation_status(None, None, None) == RelationStatus.MISSING
+
+
+# 시트 3에서 이유 칸이 "(이유 없어도 맞음)"인 관계 (예: 입 → 식도 이동)
+MOVE = RelationInfo("RM", "입", "식도", "이동", "(이유 없어도 맞음)")
+
+
+def test_reason_free_mark_is_read_from_sheet_text():
+    assert MOVE.reason_needed is False
+    assert RelationInfo("RX", "입", "식도", "이동", " ( 이유 없어도  맞음 ) 메모").reason_needed is False
+    assert R["R1"].reason_needed is True
+
+
+def test_reason_free_relation_is_correct_without_reason():
+    statements = _stmts("밥을 꿀꺽 삼키면 식도로 가.")
+    said = {"relation_id": "RM", "relation_quote": _q("e1", "밥을 꿀꺽 삼키면 식도로 가")}
+    assert evaluate({"relations": [said]}, [MOVE], statements, TERMS).state == JudgementState.CORRECT
+    # 이유가 필요한 관계와 함께 묻는 문항은, 그 관계의 이유가 없으면 여전히 헷갈림
+    statements = _stmts("밥을 꿀꺽 삼키면 식도로 가.", "메뚜기는 벼를 먹어.")
+    r1 = {"relation_id": "R1", "relation_quote": _q("e2", "메뚜기는 벼를 먹어")}
+    assert evaluate({"relations": [said, r1]}, [MOVE, R["R1"]], statements, TERMS).state == JudgementState.CONFUSED
+    # 말하지 않았거나 반대로 말하면 그대로 모름, 틀림
+    assert evaluate({"relations": []}, [MOVE], statements, TERMS).state == JudgementState.UNKNOWN
+    wrong = {"relation_id": "RM", "wrong_quote": _q("e1", "밥을 꿀꺽 삼키면 식도로 가")}
+    assert evaluate({"relations": [wrong]}, [MOVE], statements, TERMS).state == JudgementState.WRONG
+    assert relation_status(None, None, None, reason_needed=False) == RelationStatus.MISSING
 
 
 def test_question_state_priority():
