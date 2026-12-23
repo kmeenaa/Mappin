@@ -4,6 +4,7 @@
 - 정답과 반대되는 말이 그 관계를 말한 것보다 나중이면(또는 관계를 말한 적이 없으면) → 틀림
 - 관계를 말한 적이 없으면 → 빠짐
 - 관계는 말했는데 이유가 없으면 → 이유 없음
+  (시트 3의 이유가 "(이유 없어도 맞음)"인 관계는 이유를 묻지 않으므로 → 맞음)
 - 관계와 이유가 모두 있으면 → 맞음
 
 문항 하나는 필요한 관계들을 모아서:
@@ -21,6 +22,9 @@ from app.judging.statements import Statement
 from app.models.enums import JudgementState
 
 
+REASON_FREE_MARK = "(이유없어도맞음)"  # 띄어쓰기를 지우고 비교
+
+
 @dataclass(frozen=True)
 class RelationInfo:
     """시트 3 정답 관계 하나"""
@@ -30,6 +34,11 @@ class RelationInfo:
     word_b: str
     relation: str
     reason: str
+
+    @property
+    def reason_needed(self) -> bool:
+        """시트 3의 이유 칸이 "(이유 없어도 맞음)"이면 관계만 말해도 맞음입니다 (예: 입 → 식도 이동)."""
+        return not re.sub(r"\s+", "", self.reason).startswith(REASON_FREE_MARK)
 
     def as_finder_input(self) -> dict:
         return {
@@ -85,13 +94,17 @@ def is_word_list(text: str, keyword_terms: set[str]) -> bool:
 
 
 def relation_status(
-    relation_quote: Quote | None, reason_quote: Quote | None, wrong_quote: Quote | None
+    relation_quote: Quote | None,
+    reason_quote: Quote | None,
+    wrong_quote: Quote | None,
+    *,
+    reason_needed: bool = True,
 ) -> RelationStatus:
     if wrong_quote is not None and (relation_quote is None or wrong_quote.pos > relation_quote.pos):
         return RelationStatus.WRONG
     if relation_quote is None:
         return RelationStatus.MISSING
-    if reason_quote is None:
+    if reason_quote is None and reason_needed:
         return RelationStatus.NO_REASON
     return RelationStatus.CORRECT
 
@@ -142,7 +155,9 @@ def evaluate(
         results.append(
             RelationResult(
                 relation_id=relation.id,
-                status=relation_status(quotes["relation"], quotes["reason"], quotes["wrong"]),
+                status=relation_status(
+                    quotes["relation"], quotes["reason"], quotes["wrong"], reason_needed=relation.reason_needed
+                ),
                 relation_quote=quotes["relation"],
                 reason_quote=quotes["reason"],
                 wrong_quote=quotes["wrong"],
