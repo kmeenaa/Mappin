@@ -60,7 +60,7 @@ export default function StartPage() {
 
           {/* 버튼 영역 */}
           <div className="flex flex-col items-center gap-2.5">
-            <Button onClick={() => router.push("/signup")}>
+            <Button onClick={() => router.push("/opening")}>
               {copy.start.newHere}
             </Button>
 
