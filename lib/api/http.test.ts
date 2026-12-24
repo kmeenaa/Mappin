@@ -107,15 +107,29 @@ describe("httpApi", () => {
         { id: "c2", text: "근육", memo: null, x: 3, y: 4 },
       ],
       boxes: [{ id: "b1", name: "몸", cardIds: ["c1"], x: 0, y: 0, w: 10, h: 10 }],
-      lines: [{ id: "l1", from: "c1", to: "c2", label: "움직여요", direction: "backward" }],
+      lines: [
+        { id: "l1", from: "c1", to: "c2", label: "움직여요", direction: "backward" },
+        { id: "l2", from: "c1", to: "c2", label: null, direction: "both" },
+      ],
     };
     const saved = await api.saveBoard("21", board);
 
     expect(calls.at(-1)?.body).toMatchObject({
       boxes: [{ id: "b1", card_ids: ["c1"] }],
-      lines: [{ id: "l1", from: "c2", to: "c1", label: "움직여요" }],
+      lines: [
+        { id: "l1", from: "c2", to: "c1", label: "움직여요", direction: "forward" },
+        { id: "l2", from: "c1", to: "c2", label: null, direction: "both" },
+      ],
     });
     expect(saved.coverage.countedIds).toEqual(["c1"]);
+  });
+
+  it("양쪽 화살표는 다시 불러와도 양쪽으로 남고, 방향 칸이 없는 예전 판서도 읽는다", async () => {
+    const line = { from: "c1", to: "c2", label: null };
+    const data = { cards: [], boxes: [], lines: [{ id: "l1", ...line, direction: "both" }, { id: "l2", ...line }] };
+    replies["GET /sessions/21"] = sessionDetail({ board: { version: 1, data } });
+    const { board } = await api.getSession("21");
+    expect(board.lines.map((l) => l.direction)).toEqual(["both", undefined]);
   });
 
   it("보낸 말을 고치면 새로 쌓지 않고 저장된 설명을 고친다", async () => {
@@ -185,6 +199,47 @@ describe("httpApi", () => {
     const quiz = await api.getQuiz("31");
     expect(quiz).toMatchObject({ id: "31", sessionId: "21", lessonId: "lesson-2-1", roundNo: 1, followup: "41" });
     expect(quiz.items[0]).toMatchObject({ itemId: "41", choices: undefined, result: { state: "unknown", reExplainsLeft: 2, mark: null } });
+  });
+
+  it("객관식 정답은 번호가 아니라 보기 글로, 나머지 정답은 그대로 보여준다", async () => {
+    const item = (item_id: number, qtype: string, choices: object | null, correct_answer: string | null) => ({
+      item_id,
+      position: 1,
+      prompt: "안쪽 근육은?",
+      qtype,
+      choices,
+      attempt_no: 2,
+      ai_answer: "2",
+      ai_reason: "",
+      result: {
+        attempt_no: 2,
+        ai_correct: false,
+        state: "wrong",
+        evidence: [],
+        ai_line: null,
+        can_re_explain: false,
+        re_explains_left: 0,
+        correct_answer,
+        answer_reason: null,
+      },
+      hints: [],
+      can_hint: false,
+      hint_steps: 2,
+    });
+    const choices = { "1": "줄어든다", "2": "늘어난다" };
+    replies["GET /quizzes/31"] = {
+      ...QUIZ,
+      status: "in_progress",
+      followup: null,
+      items: [
+        item(41, "multiple_choice", choices, "1"),
+        item(42, "multiple_choice", choices, null),
+        item(43, "ox", null, "X"),
+      ],
+    };
+    const { items } = await api.getQuiz("31");
+    expect(items.map((i) => i.result?.correctAnswer)).toEqual(["줄어든다", null, "X"]);
+    expect(items[0].aiAnswer).toBe("2"); // 화면이 보기에서 고른 번호를 표시하는 데 쓴다
   });
 
   it("아직 볼 날이 안 된 시험은 오늘 할 일로 보여주지 않는다", async () => {

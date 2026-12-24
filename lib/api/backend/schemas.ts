@@ -53,7 +53,15 @@ export const boardSchema = z.object({
       h: z.number(),
     }),
   ),
-  lines: z.array(z.object({ id: z.string(), from: z.string(), to: z.string(), label: z.string().nullable() })),
+  lines: z.array(
+    z.object({
+      id: z.string(),
+      from: z.string(),
+      to: z.string(),
+      label: z.string().nullable(),
+      direction: z.enum(["forward", "both"]).optional(), // 이 칸이 생기기 전의 서버는 보내지 않는다
+    }),
+  ),
 });
 
 export const coverageSchema = z.object({

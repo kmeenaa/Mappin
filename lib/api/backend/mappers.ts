@@ -12,14 +12,15 @@ import type {
   BackendSessionDetail,
 } from "@/lib/api/backend/schemas";
 
-// 백엔드의 선에는 방향 칸이 없고 언제나 from → to로 읽는다. 그래서 반대 방향 화살표는 양 끝을 바꿔 보낸다.
-// "양쪽"은 아직 백엔드가 구분하지 못해 from → to로 저장된다.
+// 백엔드는 선을 from → to(forward) 아니면 양쪽(both)으로 읽는다. 그래서 반대 방향 화살표는 양 끝을 바꿔 보낸다.
 export function toBackendBoard(board: Board): BackendBoard {
   return {
     cards: board.cards.map(({ id, text, memo, x, y }) => ({ id, text, memo, x, y })),
     boxes: board.boxes.map(({ id, name, cardIds, x, y, w, h }) => ({ id, name, card_ids: cardIds, x, y, w, h })),
     lines: board.lines.map(({ id, from, to, label, direction }) =>
-      direction === "backward" ? { id, from: to, to: from, label } : { id, from, to, label },
+      direction === "backward"
+        ? { id, from: to, to: from, label, direction: "forward" as const }
+        : { id, from, to, label, direction: direction ?? "forward" },
     ),
   };
 }
@@ -78,6 +79,12 @@ export function toSession(
   };
 }
 
+// 객관식 정답은 번호("1")로 온다. 아이에게는 번호가 아니라 보기 글을 보여준다.
+function correctAnswerText({ choices, result }: BackendQuizItem): string | null {
+  const answer = result.correct_answer;
+  return answer === null ? null : (choices?.[answer] ?? answer);
+}
+
 export function toQuizItem(item: BackendQuizItem): QuizItem {
   const { result } = item;
   return {
@@ -99,7 +106,7 @@ export function toQuizItem(item: BackendQuizItem): QuizItem {
       aiLine: result.ai_line,
       canReExplain: result.can_re_explain,
       reExplainsLeft: result.re_explains_left,
-      correctAnswer: result.correct_answer,
+      correctAnswer: correctAnswerText(item),
       answerReason: result.answer_reason,
     },
     hints: item.hints,
