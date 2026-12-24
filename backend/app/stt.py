@@ -9,11 +9,15 @@
 - 바꾼 단어에 맞게 조사도 고칩니다 (받침에 따라 이/가, 을/를, 으로/로 …).
 - 늘 쓰는 말과 겹치는 한 글자 말(내, 뒤, 커 …)은 바꾸지 않습니다. "그 뒤에"가 "그 위에"가 되면 뜻이 바뀌기 때문입니다.
 - 그 차시의 핵심 단어나 다른 표현과 같은 말, 두 단어에 함께 적힌 말도 바꾸지 않습니다.
+- 아이가 판서에 카드나 상자 이름으로 쓴 핵심 단어로만 바꿉니다. 아이가 쓰지 않은 정답 낱말을
+  서버가 대신 채워 넣지 않기 위해서입니다. 예) 판서에 '혈관'이 없으면 "현관"은 그대로 둡니다.
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
+from app.judging.quotes import normalize
 from app.korean import josa
 
 # 늘 쓰는 말이라 잘못 들린 말로 보고 바꾸면 안 되는 한 글자 말
@@ -102,9 +106,27 @@ def _fix_particle(word: str, tail: str) -> str:
     return new + tail[len(unit):]
 
 
-def correct(text: str, keywords: list[KeywordForms]) -> tuple[str, list[Change]]:
-    """잘못 들린 핵심 단어를 고친 글과, 바꾼 곳 목록을 돌려줍니다."""
+def written_keywords(keywords: list[KeywordForms], written: Iterable[str]) -> set[str]:
+    """아이가 쓴 글자(카드·상자 이름) 중 핵심 단어나 다른 표현과 같은 것의 표준 단어들.
+
+    판서 채움 세기와 같은 기준입니다. 띄어쓰기와 문장부호 차이는 봐줍니다.
+    """
+    seen = {normalize(w) for w in written} - {""}
+    return {k.word for k in keywords if seen & {normalize(f) for f in (k.word, *k.aliases)}}
+
+
+def correct(
+    text: str, keywords: list[KeywordForms], written: Iterable[str] | None = None
+) -> tuple[str, list[Change]]:
+    """잘못 들린 핵심 단어를 고친 글과, 바꾼 곳 목록을 돌려줍니다.
+
+    written: 아이가 판서에 쓴 카드 글자와 상자 이름. 주면 그 안에 있는 핵심 단어로만 바꿉니다.
+    None은 차시의 핵심 단어를 모두 쓴다는 뜻으로, 실험에서만 씁니다.
+    """
     table, _ = usable_sound_alikes(keywords)
+    if written is not None:
+        allowed = written_keywords(keywords, written)
+        table = {alike: word for alike, word in table.items() if word in allowed}
     if not table or not text:
         return text, []
     alikes = sorted(table, key=len, reverse=True)
