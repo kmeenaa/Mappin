@@ -5,10 +5,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api import dev, lessons, quizzes, sessions, students
 from app.config import get_settings
 from app.db import get_db
 
 app = FastAPI(title="Mappin API", version="0.1.0")
+
+app.include_router(students.router)
+app.include_router(lessons.router)
+app.include_router(sessions.router)
+app.include_router(quizzes.quizzes)
+app.include_router(quizzes.items)
+if get_settings().enable_dev_tools:
+    app.include_router(dev.router)
 
 # 프론트엔드(다른 주소)에서 이 서버를 부를 수 있게 허용합니다.
 app.add_middleware(

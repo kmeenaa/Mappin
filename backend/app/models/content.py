@@ -5,7 +5,6 @@ ID는 시트의 ID(C1, R1, Q1, M1)를 그대로 씁니다. docs/ERD.md 참고.
 
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     ForeignKey,
     Identity,
     Integer,
@@ -18,7 +17,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-from app.models.enums import QuestionType, Speaker, enum_type
+from app.models.enums import QuestionPurpose, QuestionType, Speaker, enum_type
 
 SHEET_ID = String(20)
 
@@ -55,6 +54,9 @@ class Keyword(Base):
     sound_alikes: Mapped[list[str]] = mapped_column(
         ARRAY(Text), server_default=text("'{}'")
     )  # 잘못 들릴 수 있는 말 (STT 보정)
+    confusables: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default=text("'{}'")
+    )  # 헷갈리는 말 (되묻기용). 아이가 이 말을 쓰면 안내자가 되물을 수 있음
     memo: Mapped[str | None] = mapped_column(Text)
 
 
@@ -83,11 +85,15 @@ class Question(Base):
     answer: Mapped[str] = mapped_column(Text)  # 정답
     answer_reason: Mapped[str] = mapped_column(Text)  # 정답 이유
     qtype: Mapped[QuestionType] = mapped_column(enum_type(QuestionType, "question_type"))
-    choices: Mapped[dict | None] = mapped_column(JSONB)  # {"ㄱ": "...", "ㄴ": "..."} 객관식만
+    # 용도: 쪽지시험 / 기본 문제. 시트에 칸이 없거나 비어 있으면 쪽지시험
+    purpose: Mapped[QuestionPurpose] = mapped_column(
+        enum_type(QuestionPurpose, "question_purpose"), server_default=QuestionPurpose.QUIZ.value
+    )
+    choices: Mapped[dict | None] = mapped_column(JSONB)  # {"1": "...", "2": "..."} 객관식만
     hint_template: Mapped[str | None] = mapped_column(Text)  # 힌트 문장 ({단어} 포함 가능)
-    hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어
-    leak_review_1: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    leak_review_2: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어 (표준 단어)
+    # 힌트 2단계: 개념을 다시 설명해 주는 글. 1단계(hint_template, 판서 다시 보기)를 본 뒤에 열립니다.
+    concept_explanation: Mapped[str | None] = mapped_column(Text)
 
 
 class QuestionRelation(Base):

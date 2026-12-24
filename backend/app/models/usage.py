@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     SmallInteger,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -113,6 +114,8 @@ class Explanation(Base):
     raw_text: Mapped[str | None] = mapped_column(Text)  # STT 원문 (음성일 때)
     corrected_text: Mapped[str | None] = mapped_column(Text)  # 단어 보정 후
     final_text: Mapped[str] = mapped_column(Text)  # 아이가 확인한 최종 문장
+    # 수업 중 AI 학생이 판서의 선 하나를 물었을 때(질문받기), 그 답이면 어느 선인지 (판서의 선 id)
+    line_id: Mapped[str | None] = mapped_column(String(50))
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -121,12 +124,26 @@ class QuizRoundConfig(Base):
 
     __tablename__ = "quiz_round_config"
 
-    round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)  # 1, 2, 3
-    day_after: Mapped[int] = mapped_column(Integer)  # 수업 며칠 뒤 (1, 7, 30)
+    # 0 = 수업 날 기본 문제, 1~3 = 쪽지시험 (둘 다 자동 채점)
+    round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    day_after: Mapped[int] = mapped_column(Integer)  # 수업 며칠 뒤 (0, 1, 7, 30)
     question_count: Mapped[int] = mapped_column(SmallInteger, server_default=text("5"))
-    forget_rate: Mapped[Decimal] = mapped_column(
-        Numeric(4, 3), server_default=text("0")
-    )  # 0.300 = 30%
+
+
+class ForgetRule(Base):
+    """망각률 (PRD 3-7). 몇 회차인지와 앞에서 건너뛴 회차로 찾습니다. 없으면 잊지 않습니다(0%).
+
+    예: (3, "1", 0.400) = 30일째 시험인데 1일째를 건너뛰었으면 40%를 잊음
+    """
+
+    __tablename__ = "forget_rule"
+
+    round_no: Mapped[int] = mapped_column(
+        SmallInteger, ForeignKey("quiz_round_config.round_no"), primary_key=True
+    )
+    # 앞에서 건너뛴 회차를 작은 수부터 쉼표로. 다 봤으면 빈 문자열
+    missed_rounds: Mapped[str] = mapped_column(Text, primary_key=True, server_default=text("''"))
+    rate: Mapped[Decimal] = mapped_column(Numeric(4, 3))  # 0.300 = 30%
 
 
 class Quiz(Base):
@@ -245,6 +262,7 @@ class QuizAnswer(Base):
     used_fallback: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false")
     )  # 고정 문장으로 대신했는지
+    # child_mark, mark_correct: 아이가 기본 문제를 채점하던 때의 기록. 지금은 쓰지 않음 (새 풀이는 비어 있음)
     child_mark: Mapped[ChildMark | None] = mapped_column(enum_type(ChildMark, "child_mark"))
     mark_correct: Mapped[bool | None] = mapped_column(Boolean)  # 아이 채점이 맞았는지
     revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 정답 공개
@@ -252,7 +270,7 @@ class QuizAnswer(Base):
 
 
 class HintUse(Base):
-    """힌트를 본 기록"""
+    """힌트를 본 기록. hint_no 1 = 판서 다시 보기, 2 = 개념 설명"""
 
     __tablename__ = "hint_use"
     __table_args__ = (CheckConstraint("hint_no BETWEEN 1 AND 3", name="hint_no_range"),)

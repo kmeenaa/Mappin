@@ -25,6 +25,7 @@ erDiagram
     teaching_session ||--o{ explanation : "설명"
     teaching_session ||--o{ quiz : "쪽지시험"
     quiz_round_config ||--o{ quiz : "회차 규칙"
+    quiz_round_config ||--o{ forget_rule : "망각률"
     quiz ||--o{ judgement : "판정"
     question ||--o{ judgement : ""
     board_snapshot ||--o{ judgement : "판정에 쓴 판서"
@@ -57,6 +58,7 @@ erDiagram
         text word "핵심 단어 (표준)"
         text[] aliases "다른 표현"
         text[] sound_alikes "잘못 들릴 수 있는 말 (STT 보정)"
+        text[] confusables "헷갈리는 말 (되묻기용, 시트에서 빠짐)"
         text memo
     }
     relation {
@@ -75,11 +77,11 @@ erDiagram
         text answer "정답"
         text answer_reason "정답 이유"
         text qtype "객관식 | 단답형 | OX"
-        jsonb choices "선택지 ㄱ~ㄹ (객관식만)"
+        text purpose "용도: quiz(쪽지 시험) | basic(기본 문제)"
+        jsonb choices "선택지 1~4 (객관식만)"
         text hint_template "힌트 문장 ({단어} 포함 가능)"
         text hint_keyword "힌트가 짚을 단어"
-        bool leak_review_1 "누설 검토 1"
-        bool leak_review_2 "누설 검토 2"
+        text concept_explanation "힌트 문장 2 = 개념 설명 (힌트 2단계)"
     }
     question_relation {
         text question_id PK, FK
@@ -137,17 +139,21 @@ erDiagram
         timestamptz created_at
     }
     quiz_round_config {
-        int round_no PK "1, 2, 3"
+        int round_no PK "0 기본 문제, 1~3 쪽지시험"
         int day_after "1, 7, 30"
         int question_count "5"
-        numeric forget_rate "이번 주는 0"
+    }
+    forget_rule {
+        int round_no PK "1~3"
+        text missed_rounds PK "앞에서 건너뛴 회차, 예: 1,2 (다 봤으면 빈칸)"
+        numeric rate "0.300 = 30%"
     }
     quiz {
         bigint id PK
         bigint session_id FK
         int round_no FK "session+round 유일"
         date due_date "볼 수 있는 날"
-        text status "scheduled | in_progress | done"
+        text status "scheduled | in_progress | done | skipped"
         timestamptz started_at
         timestamptz finished_at
     }
@@ -184,14 +190,14 @@ erDiagram
         text ai_reason "AI 학생이 말한 이유"
         bigint speaker_call_id FK
         bool used_fallback "고정 문장으로 대신했는지"
-        text child_mark "O | X (아이 채점)"
-        bool mark_correct "아이 채점이 맞았는지"
+        text child_mark "예전 아이 채점 O | X (지금은 안 씀)"
+        bool mark_correct "예전 아이 채점이 맞았는지 (지금은 안 씀)"
         timestamptz revealed_at "정답 공개 시각"
     }
     hint_use {
         bigint id PK
         bigint quiz_item_id FK
-        int hint_no "1~3"
+        int hint_no "1 판서 다시 보기, 2 개념 설명"
         text shown_text "실제로 보여 준 문장"
         timestamptz created_at
     }
@@ -217,7 +223,7 @@ erDiagram
 
 문항의 "필요한 관계" 칸에는 `R1, R2, R3`처럼 여러 개가 들어가므로 `question_relation`이라는 연결 테이블로 풀었습니다. 문항 하나가 관계 여러 개를 쓰고, 관계 하나가 여러 문항에 쓰이기 때문입니다.
 
-"떠올리기 질문 1~3", "다른 표현", "잘못 들릴 수 있는 말"처럼 개수가 적고 따로 검색할 일이 없는 값은 별도 테이블로 나누지 않고 배열(`text[]`)로 넣었습니다. 객관식 선택지 ㄱ~ㄹ도 같은 이유로 `jsonb` 한 칸에 담습니다(예: `{"ㄱ": "벼 → 개구리 → 뱀", ...}`).
+"떠올리기 질문 1~3", "다른 표현", "잘못 들릴 수 있는 말"처럼 개수가 적고 따로 검색할 일이 없는 값은 별도 테이블로 나누지 않고 배열(`text[]`)로 넣었습니다. 객관식 선택지 1~4도 같은 이유로 `jsonb` 한 칸에 담습니다(예: `{"1": "벼 → 개구리 → 뱀", ...}`).
 
 시트 7 "검증 사례"는 DB에 넣지 않고 테스트 코드에서 파일로 읽는 것을 권합니다. 서비스가 쓰는 데이터가 아니라 판정 로직을 시험하는 데이터이기 때문입니다.
 
@@ -233,11 +239,15 @@ erDiagram
 
 흐름은 이렇습니다. 쪽지시험을 시작하면 그 차시의 문항 전체(10~15개)를 먼저 판정해서 `judgement`에 한 줄씩 쌓습니다. 그중 5문항을 골라 `quiz_item`을 만들고(가르친 문항 1개 이상 포함), 망각으로 틀리게 할 문항도 이때 정해서 `is_forgotten`과 `misconception_id`에 적어 둡니다. 이렇게 시험을 만들 때 정해 두어야 새로고침해도 결과가 바뀌지 않습니다.
 
-`quiz_answer`는 AI 학생이 한 문항을 푼 한 번의 기록입니다. 첫 풀이가 `attempt_no = 0`, 아이가 다시 설명하고 다시 풀 때마다 1, 2가 됩니다(최대 2회). 한 줄에 AI의 답과 이유, 그 근거가 된 판정, 아이의 O/X 채점이 같이 들어갑니다. 문항의 최종 상태는 편의상 `quiz_item.final_state`에도 복사해 둡니다.
+`quiz_answer`는 AI 학생이 한 문항을 푼 한 번의 기록입니다. 첫 풀이가 `attempt_no = 0`, 아이가 다시 설명하고 다시 풀 때마다 1, 2가 됩니다(최대 2회). 한 줄에 AI의 답과 이유, 그 근거가 된 판정이 같이 들어갑니다. `child_mark`와 `mark_correct`는 아이가 기본 문제를 채점하던 때의 기록이라 지금은 비워 둡니다. 문항의 최종 상태는 편의상 `quiz_item.final_state`에도 복사해 둡니다.
 
 `judgement.state`에는 "잊음"이 없고 `quiz_answer.state`에만 있습니다. 잊음은 LLM 판정 결과가 아니라 망각 규칙이 정하는 것이기 때문입니다.
 
-회차별 규칙(며칠 뒤, 몇 문항, 망각률)은 코드에 박지 않고 `quiz_round_config`에 둡니다. 이번 주에는 1회차만 쓰고 망각률은 0으로 둡니다.
+회차별 규칙(며칠 뒤, 몇 문항)은 코드에 박지 않고 `quiz_round_config`에 둡니다. 0회차는 수업 날 바로 푸는 기본 문제 3개이고, 1~3회차는 1일·7일·30일 뒤 쪽지시험입니다. 둘 다 시스템이 채점한 채로 나갑니다. 두 시험 모두 `quiz` 테이블에 담고 `round_no`로 구분합니다. 수업을 끝낼 때 0~3회차를 한꺼번에 만들어 두므로, 앞 회차를 건너뛰어도 다음 회차는 그대로 남습니다. 힌트는 다시 설명할 문항과 되묻기 문항에서 보며, 1단계 판서 다시 보기(`hint_template`) 다음에 2단계 개념 설명(`concept_explanation`)이 열립니다. 판정 근거와 정답 이유는 다시 설명이 끝난 뒤에 공개합니다.
+
+망각률(PRD 3-7)은 `forget_rule`에서 '몇 회차인지 + 앞에서 건너뛴 회차'로 찾습니다. 예를 들어 30일째 시험인데 1일째를 건너뛰었으면 `(3, "1")` 줄의 40%를 씁니다. 줄이 없으면 잊지 않습니다. 틀릴 개수는 망각률 × 문항 수인데, 1.5개처럼 나누어떨어지지 않으면 1개와 2개를 절반씩 고릅니다. 이미 아는 것이 부족해 틀리는 문항(모름·틀림)을 먼저 세고, 모자란 만큼만 맞힌 문항 중 흔한 오개념이 있는 것을 일부러 틀리게 합니다. 30일째(3회차)에는 전에 틀렸던 문제를 다시 낼 수 있습니다.
+
+놓친 쪽지시험은 건너뛰거나(`status = skipped`) 날짜를 옮길 수 있습니다(다음 회차 전까지). 안 본 채로 다음 회차를 시작하면 앞 회차는 건너뛴 것으로 바뀝니다. 시작만 하고 끝내지 않은 회차는 본 것으로 칩니다. 다 맞힌 날 AI 학생이 되묻는 문항은 전에 틀렸던 내용과 관련된 문항을 먼저 고르고, 아이의 답은 판정하지 않고 기록만 합니다.
 
 ### LLM 호출 기록
 
@@ -249,7 +259,7 @@ erDiagram
 
 ## 이번 주에는 넣지 않은 것
 
-친구, 꽃밭·나무, 주간 계획, 보호자 동의, 질문받기(Q1), 2·3회차 쪽지시험 화면은 테이블을 만들지 않았습니다. 2·3회차와 망각은 `quiz_round_config`와 `quiz_item.is_forgotten` 자리만 만들어 두었으므로 나중에 테이블을 바꾸지 않고 켤 수 있습니다.
+친구, 꽃밭·나무, 주간 계획(하루 최대 시험 수, 옮길 수 있는 범위 계산), 보호자 동의, 질문받기(Q1)는 테이블을 만들지 않았습니다.
 
 ## 팀과 정해야 ERD가 바뀌는 것
 
