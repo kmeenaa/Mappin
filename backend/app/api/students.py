@@ -1,5 +1,7 @@
 """학생 만들기와 첫 화면(홈)."""
 
+from datetime import date
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +14,18 @@ from app.models.enums import QuizStatus
 from app.schemas import HomeLesson, HomeOut, HomeQuiz, StudentCreate, StudentOut
 
 router = APIRouter(prefix="/students", tags=["학생"])
+
+
+def _home_quiz(quiz: Quiz, lesson_id: str, today: date) -> HomeQuiz:
+    return HomeQuiz(
+        quiz_id=quiz.id,
+        session_id=quiz.session_id,
+        lesson_id=lesson_id,
+        round_no=quiz.round_no,
+        due_date=quiz.due_date,
+        status=quiz.status,
+        is_overdue=quiz.status in (QuizStatus.SCHEDULED, QuizStatus.IN_PROGRESS) and quiz.due_date < today,
+    )
 
 
 @router.post("", status_code=201, response_model=StudentOut)
@@ -59,17 +73,22 @@ def read_home(student_id: int, db: Session = Depends(get_db)) -> HomeOut:
         )
         .order_by(Quiz.due_date, Quiz.id)
     ).all()
-    due_quizzes = [
-        HomeQuiz(
-            quiz_id=quiz.id,
-            session_id=quiz.session_id,
-            lesson_id=lesson_id,
-            round_no=quiz.round_no,
-            due_date=quiz.due_date,
-            status=quiz.status,
-            is_overdue=quiz.due_date < today,
-        )
-        for quiz, lesson_id in due_rows
-    ]
+    due_quizzes = [_home_quiz(quiz, lesson_id, today) for quiz, lesson_id in due_rows]
 
     return HomeOut(student=student_out(student), today=today, lessons=lessons, due_quizzes=due_quizzes)
+
+
+@router.get("/{student_id}/quizzes", response_model=list[HomeQuiz])
+def read_quizzes(student_id: int, db: Session = Depends(get_db)) -> list[HomeQuiz]:
+    """이 학생의 모든 시험(기본 문제 포함)을 볼 날짜 순서로. 아직 볼 날이 안 된 시험, 끝낸 시험, 건너뛴 시험도 들어 있습니다.
+
+    학습계획표와 지난 판서 목록이 씁니다. 문항은 GET /quizzes/{id}로 봅니다.
+    """
+    today = today_for(get_student(db, student_id).day_offset)
+    rows = db.execute(
+        select(Quiz, TeachingSession.lesson_id)
+        .join(TeachingSession, Quiz.session_id == TeachingSession.id)
+        .where(TeachingSession.student_id == student_id)
+        .order_by(Quiz.due_date, Quiz.id)
+    ).all()
+    return [_home_quiz(quiz, lesson_id, today) for quiz, lesson_id in rows]

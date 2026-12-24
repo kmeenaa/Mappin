@@ -33,6 +33,11 @@ describe("toUtteranceBody", () => {
     expect(body).toEqual({ input_type: "text", final_text: "혈액이 혈관을 타고 온몸으로 가" });
   });
 
+  it("질문받기의 답은 물어본 선의 id를 함께 보낸다", () => {
+    const body = toUtteranceBody({ ...base, input: "text", kind: "answer", lineId: "line-3" });
+    expect(body).toEqual({ input_type: "text", final_text: base.confirmedText, line_id: "line-3" });
+  });
+
   it("id, kind, itemId, createdAt은 본문에 넣지 않는다", () => {
     expect(Object.keys(toUtteranceBody(base)).sort()).toEqual(["corrected_text", "final_text", "input_type", "raw_text"]);
   });

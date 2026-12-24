@@ -19,6 +19,6 @@ services:
       - key: DATABASE_URL
         sync: false            # entered by hand in the Render dashboard (contains the password)
       - key: CORS_ORIGINS
-        value: http://localhost:5173
+        value: http://localhost:3000,http://localhost:5173
       - key: OPENAI_API_KEY
         sync: false            # entered by hand in the Render dashboard (speech-to-text)

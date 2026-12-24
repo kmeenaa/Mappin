@@ -24,6 +24,13 @@ export function mockToday(): string {
   return toIsoDate(mockNow());
 }
 
+// 실제 백엔드에 연결했을 때, 아직 가짜 데이터인 이번 주 계획도 서버의 오늘을 따르게 한다.
+export function mockSyncToday(today: string): void {
+  const device = new Date(`${toIsoDate(new Date())}T00:00:00`);
+  const days = Math.round((new Date(`${today}T00:00:00`).getTime() - device.getTime()) / 86_400_000);
+  writeJson(OFFSET_KEY, days);
+}
+
 // T1 전용: 날짜를 건너뛴다 (docs/screens.md T1, 8-2 "/dev/students/{id}/skip-days").
 export function mockAdvanceDays(days: number): Date {
   writeJson(OFFSET_KEY, getOffsetDays() + days);
