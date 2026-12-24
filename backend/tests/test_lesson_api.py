@@ -182,6 +182,52 @@ def test_explanations(client, lesson):
     assert listed[1]["raw_text"].startswith("매뚜기")
 
 
+def test_answer_to_line_question_keeps_line_id(client, lesson):
+    sid = _session(client, _student(client)["id"]).json()["id"]
+    res = client.post(
+        f"/sessions/{sid}/explanations",
+        json={"input_type": "text", "final_text": "벼가 양분을 만들어서 메뚜기가 먹어", "line_id": "line-3"},
+    )
+    assert res.status_code == 201 and res.json()["line_id"] == "line-3"
+    plain = client.post(f"/sessions/{sid}/explanations", json={"input_type": "text", "final_text": "벼는 생산자"})
+    assert plain.json()["line_id"] is None
+    assert [e["line_id"] for e in client.get(f"/sessions/{sid}").json()["explanations"]] == ["line-3", None]
+    too_long = {"input_type": "text", "final_text": "벼", "line_id": "x" * 51}
+    assert client.post(f"/sessions/{sid}/explanations", json=too_long).status_code == 422
+
+
+def test_edit_explanation(client, lesson):
+    sid = _session(client, _student(client)["id"]).json()["id"]
+    first = client.post(
+        f"/sessions/{sid}/explanations",
+        json={"input_type": "voice", "raw_text": "혀랙이 가", "corrected_text": "혈액이 가",
+              "final_text": "혈액이 가", "line_id": "line-1"},
+    ).json()
+
+    url = f"/sessions/{sid}/explanations/{first['id']}"
+    res = client.put(url, json={"input_type": "voice", "raw_text": "혀랙이 가", "corrected_text": "혈액이 가",
+                                "final_text": "  혈액이 온몸으로 가 "})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["id"] == first["id"] and body["final_text"] == "혈액이 온몸으로 가"
+    assert body["line_id"] == "line-1"  # 빼고 보내면 그대로
+    assert client.put(url, json={"input_type": "text", "final_text": "혈액", "line_id": None}).json()["line_id"] is None
+
+    # 새 설명이 생기지 않고 그 자리에서 바뀝니다
+    listed = client.get(f"/sessions/{sid}").json()["explanations"]
+    assert [(e["id"], e["final_text"]) for e in listed] == [(first["id"], "혈액")]
+
+    assert client.put(url, json={"input_type": "voice", "final_text": "혈액"}).status_code == 422  # raw_text 없음
+    assert client.put(f"/sessions/{sid}/explanations/999999999", json={"input_type": "text", "final_text": "a"}).status_code == 404
+    other = _session(client, _student(client)["id"]).json()["id"]
+    assert client.put(f"/sessions/{other}/explanations/{first['id']}", json={"input_type": "text", "final_text": "a"}).status_code == 404
+
+    # 수업이 끝나면 고칠 수 없습니다
+    client.put(f"/sessions/{sid}/board", json=BOARD)
+    client.post(f"/sessions/{sid}/finish")
+    assert client.put(url, json={"input_type": "text", "final_text": "더"}).status_code == 409
+
+
 def test_finish_makes_basic_set_and_day1_quiz(client, lesson):
     student = _student(client)
     sid = _session(client, student["id"]).json()["id"]

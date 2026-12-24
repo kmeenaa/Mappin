@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     SmallInteger,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -113,6 +114,8 @@ class Explanation(Base):
     raw_text: Mapped[str | None] = mapped_column(Text)  # STT 원문 (음성일 때)
     corrected_text: Mapped[str | None] = mapped_column(Text)  # 단어 보정 후
     final_text: Mapped[str] = mapped_column(Text)  # 아이가 확인한 최종 문장
+    # 수업 중 AI 학생이 판서의 선 하나를 물었을 때(질문받기), 그 답이면 어느 선인지 (판서의 선 id)
+    line_id: Mapped[str | None] = mapped_column(String(50))
     created_at: Mapped[datetime] = _created_at()
 
 

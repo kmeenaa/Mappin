@@ -57,13 +57,28 @@ def test_risky_sound_alikes_are_not_used():
     assert any("'뒤'" in s for s in skipped) and any("'신장'" in s and "여러 단어" in s for s in skipped)
 
 
+def test_only_words_the_child_wrote():
+    # 판서에 '혈액'만 썼으면 "현관"은 혈관으로 바꾸지 않습니다 (정답 낱말을 대신 채우지 않음)
+    assert correct("혀랙이 현관을 타고 가", C4, ["혈액"])[0] == "혈액이 현관을 타고 가"
+    assert correct("혀랙이 현관을 타고 가", C4, [])[0] == "혀랙이 현관을 타고 가"
+    # 띄어쓰기·문장부호 차이와 다른 표현은 봐줍니다
+    assert correct("이산화 탄서가 나와", C4, ["이산화탄소!"])[0] == "이산화 탄소가 나와"
+    assert correct("자근창자에서 흡수해", [K("작은창자", ("소장",), ("자근창자",))], ["소장"])[0] == (
+        "작은창자에서 흡수해"
+    )
+    # 잘못 들린 말을 카드로 써도 그 단어를 쓴 것으로 치지 않습니다
+    assert correct("벼가 움직여", C4, ["벼"])[0] == "벼가 움직여"
+
+
 def test_stt_correct_api(client, db, lesson):
     db.add_all([
         Keyword(lesson_id=lesson.id, word="메뚜기", aliases=[], sound_alikes=["메두기", "메뚝이"]),
         Keyword(lesson_id=lesson.id, word="먹이 사슬", aliases=["먹이사슬"], sound_alikes=["먹이 사실"]),
     ])
     db.flush()
-    res = client.post(f"/lessons/{lesson.id}/stt-correct", json={"text": "메두기는 먹이 사실에 있어"})
+    res = client.post(
+        f"/lessons/{lesson.id}/stt-correct", json={"text": "메두기는 먹이 사실에 있어", "words": ["메뚜기", "먹이사슬", "벼"]},
+    )
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["text"] == "메뚜기는 먹이 사슬에 있어"
@@ -71,5 +86,8 @@ def test_stt_correct_api(client, db, lesson):
         {"heard": "메두기", "word": "메뚜기", "start": 0, "end": 3},
         {"heard": "먹이 사실", "word": "먹이 사슬", "start": 5, "end": 10},
     ]
-    assert client.post("/lessons/NOPE/stt-correct", json={"text": "아"}).status_code == 404
-    assert client.post(f"/lessons/{lesson.id}/stt-correct", json={"text": ""}).status_code == 422
+    only = client.post(f"/lessons/{lesson.id}/stt-correct", json={"text": "메두기는 먹이 사실에 있어", "words": ["메뚜기"]})
+    assert only.json()["text"] == "메뚜기는 먹이 사실에 있어"
+    assert client.post("/lessons/NOPE/stt-correct", json={"text": "아", "words": []}).status_code == 404
+    assert client.post(f"/lessons/{lesson.id}/stt-correct", json={"text": "", "words": []}).status_code == 422
+    assert client.post(f"/lessons/{lesson.id}/stt-correct", json={"text": "아"}).status_code == 422  # words 꼭 보냄

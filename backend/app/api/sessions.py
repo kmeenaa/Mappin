@@ -1,4 +1,4 @@
-"""수업: 시작, 이어 하기, 판서 저장, 설명 저장, 수업 끝."""
+"""수업: 시작, 이어 하기, 판서 저장, 설명 저장·고치기, 수업 끝."""
 
 from datetime import timedelta
 
@@ -18,9 +18,9 @@ from app.schemas import (
     Board,
     BoardOut,
     BoardSaved,
-    ExplanationCreate,
     ExplanationOut,
     KeywordCoverage,
+    LessonExplanationIn,
     QuizScheduled,
     SessionCreate,
     SessionDetail,
@@ -131,9 +131,11 @@ def save_board(session_id: int, board: Board, db: Session = Depends(get_db)) -> 
 
 @router.post("/{session_id}/explanations", status_code=201, response_model=ExplanationOut)
 def add_explanation(
-    session_id: int, body: ExplanationCreate, db: Session = Depends(get_db)
+    session_id: int, body: LessonExplanationIn, db: Session = Depends(get_db)
 ) -> Explanation:
     """수업 중 설명을 저장합니다. 음성이면 들린 그대로(raw_text)와 보정한 글(corrected_text)도 함께 보냅니다.
+
+    질문받기(AI 학생이 판서의 선 하나를 물음)에 대한 답이면 그 선의 id를 line_id로 보냅니다.
 
     판서에 핵심 단어를 90% 이상 채워야 설명할 수 있습니다. 모자라면 409로 몇 개 더 필요한지 알려 줍니다.
     """
@@ -154,8 +156,39 @@ def add_explanation(
         raw_text=body.raw_text,
         corrected_text=body.corrected_text,
         final_text=body.final_text.strip(),
+        line_id=body.line_id,
     )
     db.add(explanation)
+    db.commit()
+    db.refresh(explanation)
+    return explanation
+
+
+@router.put("/{session_id}/explanations/{explanation_id}", response_model=ExplanationOut)
+def edit_explanation(
+    session_id: int, explanation_id: int, body: LessonExplanationIn, db: Session = Depends(get_db)
+) -> Explanation:
+    """보낸 수업 중 설명을 고칩니다 (말 고치기 연필). 저장할 때처럼 글을 모두 다시 보냅니다.
+
+    판정은 쪽지시험 때 하므로 수업이 끝나기 전까지는 고쳐도 됩니다. 끝난 수업이면 409입니다.
+    line_id를 빼고 보내면 처음 저장한 값을 그대로 둡니다.
+    """
+    session = get_session(db, session_id, lock=True)  # 수업 끝내기와 겹치지 않게
+    explanation = db.get(Explanation, explanation_id)
+    if (
+        explanation is None
+        or explanation.session_id != session_id
+        or explanation.purpose != ExplanationPurpose.LESSON
+    ):
+        raise HTTPException(404, "설명을 찾을 수 없습니다.")
+    if session.status == SessionStatus.DONE:
+        raise HTTPException(409, "이미 끝난 수업이라 설명을 고칠 수 없어요.")
+    explanation.input_type = body.input_type
+    explanation.raw_text = body.raw_text
+    explanation.corrected_text = body.corrected_text
+    explanation.final_text = body.final_text.strip()
+    if "line_id" in body.model_fields_set:
+        explanation.line_id = body.line_id
     db.commit()
     db.refresh(explanation)
     return explanation

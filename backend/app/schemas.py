@@ -99,6 +99,11 @@ class LessonOut(_Out):
 
 class SttCorrectIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000, description="음성 인식이 들은 그대로")
+    words: list[Annotated[str, Field(max_length=50)]] = Field(
+        max_length=300,
+        description="아이가 판서에 쓴 카드 글자와 상자 이름. 이 안에 있는 핵심 단어로만 바꿉니다.",
+        examples=[["혈액", "혈관", "심장"]],
+    )
 
 
 class SttChange(BaseModel):
@@ -213,12 +218,24 @@ class ExplanationCreate(BaseModel):
         return self
 
 
+class LessonExplanationIn(ExplanationCreate):
+    """수업 중 설명. 질문받기 답이면 어느 선에 대한 답인지 line_id도 보냅니다."""
+
+    line_id: str | None = Field(
+        default=None,
+        max_length=50,
+        description="AI 학생이 물은 판서의 선 id (질문받기 답일 때만). 기록용이며 판정에는 쓰지 않습니다.",
+        examples=["line-3"],
+    )
+
+
 class ExplanationOut(_Out):
     id: int
     input_type: InputType
     raw_text: str | None
     corrected_text: str | None
     final_text: str
+    line_id: str | None
     created_at: KstDatetime
 
 
