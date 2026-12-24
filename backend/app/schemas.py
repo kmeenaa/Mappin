@@ -113,6 +113,12 @@ class SttChange(BaseModel):
     end: int = Field(description="끝나는 자리 (이 자리는 포함하지 않음). text[start:end] == word")
 
 
+class SttOut(BaseModel):
+    raw_text: str = Field(description="음성 인식이 들은 그대로. 설명을 저장할 때 raw_text로 보냅니다.")
+    text: str = Field(description="잘못 들린 핵심 단어를 고친 글. 아이에게 보여 주고, 저장할 때 corrected_text로 보냅니다.")
+    changes: list[SttChange] = Field(description="바꾼 곳 (stt-correct와 같은 모양)")
+
+
 class SttCorrectOut(BaseModel):
     text: str = Field(description="핵심 단어를 고친 글. 아이에게 보여 주고 확인받습니다.")
     changes: list[SttChange] = Field(description="바꾼 곳. 화면에서 밑줄 등으로 표시하면 아이가 잘못 고친 걸 알아챌 수 있습니다.")

@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Mappin 브라우저 음성 인식 실험</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e3e6; --accent: #2f6fe4; --bad: #c8362f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Malgun Gothic", sans-serif; color: var(--ink); background: #f6f6f7; }
+  main { max-width: 760px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
+  label { font-size: 14px; color: var(--muted); }
+  input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; width: 160px; }
+  .script { font-size: 22px; line-height: 1.6; margin: 8px 0 0; }
+  .id { font-weight: 600; color: var(--accent); }
+  .heard { min-height: 3.2em; font-size: 18px; line-height: 1.6; padding: 12px; border-radius: 8px; background: #f2f5fb; margin-top: 12px; }
+  .interim { color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+  button { font: inherit; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.stop { background: var(--bad); border-color: var(--bad); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .status { font-size: 14px; color: var(--muted); }
+  .warn { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: top; }
+</style>
+</head>
+<body>
+<main>
+  <h1>브라우저 음성 인식 실험</h1>
+  <p class="muted">크롬에서 열어 주세요. 문장을 보고 '녹음 시작'을 누른 뒤 평소처럼 읽고, 다 읽으면 '다 읽음'을 누릅니다.
+    20문장을 다 읽으면 '결과 내려받기'로 파일을 저장합니다.</p>
+  <p id="support" class="warn" hidden>이 브라우저는 음성 인식을 지원하지 않습니다. 크롬으로 열어 주세요.</p>
+
+  <div class="card">
+    <label>읽는 사람 <input id="person" placeholder="예: 민아"></label>
+    <span class="status" id="progress"></span>
+  </div>
+
+  <div class="card">
+    <div><span class="id" id="caseId"></span> <span class="muted" id="caseNo"></span></div>
+    <p class="script" id="script"></p>
+    <div class="heard"><span id="final"></span><span class="interim" id="interim"></span></div>
+    <div class="row">
+      <button class="primary" id="start">녹음 시작</button>
+      <button class="stop" id="stop" disabled>다 읽음</button>
+      <button id="prev">이전 문장</button>
+      <button id="next">다음 문장</button>
+      <span class="status" id="status"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <button class="primary" id="download">결과 내려받기</button>
+      <button id="clear">이 사람 결과 지우기</button>
+    </div>
+    <table id="table"><thead><tr><th>사례</th><th>받아 적은 글</th><th>확정까지</th></tr></thead><tbody></tbody></table>
+  </div>
+</main>
+
+<script>
+// 녹음 파일과 같은 20문장 (시트 7 '아이의 설명')
+const SCRIPTS = [
+  ["V10", "뼈는 혼자서는 못 움직여. 뼈에 붙은 근육이 줄어들었다 늘어났다 하면서 뼈를 당겨서 뼈가 움직이는 거야."],
+  ["V15", "팔을 구부릴 때 안쪽 근육은 줄어들면서 아래팔뼈를 끌어올려. 바깥쪽 근육은 안쪽이 줄어드는 만큼 늘어나야 아래팔뼈가 올라가서 팔이 구부러져."],
+  ["V17", "근육이 심장을 지켜 줘. 아 아니다, 뼈가 지켜 줘. 갈비뼈가 심장이랑 폐를 감싸서 지켜 주고, 머리뼈는 뇌를 감싸서 지켜 줘."],
+  ["V18", "밥을 꿀꺽 삼키면 식도를 타고 위로 내려가. 위에서 작은창자로 가고, 작은창자에서 큰창자로 가고, 마지막에 항문으로 나가."],
+  ["V21", "작은창자에서 음식물이 제일 잘게 쪼개져서 몸속으로 들어갈 만큼 작아지니까 영양소를 흡수해. 쪼개질 때 음식물 속에 있던 물도 같이 흡수해."],
+  ["V24", "입이랑 위랑 작은창자는 다 소화기관인데 음식물을 잘게 쪼개서 영양소를 흡수할 수 있게 하는 소화를 해."],
+  ["V26", "심장은 오므라들었다 펴졌다 하면서 혈액을 힘껏 밀어내. 그게 펌프 작용이야."],
+  ["V30", "혈액은 심장에서 나와서 혈관을 타고 온몸으로 가. 그리고 다시 심장으로 돌아와."],
+  ["V33", "혈액은 몸 곳곳을 돌면서 영양소랑 산소를 날라 줘. 몸 곳곳에서 영양소랑 산소가 필요하거든."],
+  ["V34", "폐는 산소를 받아들여. 몸을 움직이고 기관이 일하는 데 산소가 쓰이거든. 몸속에서 생긴 이산화 탄소는 몸에 필요 없어서 폐가 밖으로 내보내."],
+  ["V37", "숨을 들이마시면 공기가 코로 들어와서 숨관을 지나고, 숨관가지를 거쳐서 폐로 들어가."],
+  ["V39", "이산화 탄소는 자동차 연기 같은 바깥 공기에서 들어와."],
+  ["V41", "콩팥은 혈액 속에 있는 노폐물을 걸러 내서 오줌을 만들어."],
+  ["V44", "콩팥에서 만든 오줌은 오줌관을 지나서 방광으로 가. 방광에 모였다가 밖으로 나가."],
+  ["V46", "혈액은 온몸을 돌면서 노폐물이 많아진 채로 콩팥에 와. 콩팥이 혈액 속 노폐물을 걸러서 오줌을 만들어. 그래서 노폐물이 걸러져 깨끗해진 혈액이 다시 온몸으로 가."],
+  ["V47", "운동을 하면 맥박이 빨라져. 산소랑 영양소를 온몸에 빨리 날라야 해서 심장이 빠르게 뛰거든."],
+  ["V50", "뼈랑 근육이 많이 움직이면 산소가 더 필요해. 그래서 운동하면 숨이 빨라져."],
+  ["V52", "숨 쉬는 호흡기관이 산소를 받아들여. 몸을 움직이고 기관이 일하는 데 산소가 쓰이니까. 그 산소를 순환기관이 뼈랑 근육 같은 온몸에 날라 줘."],
+  ["V54", "감기는 호흡기관 병이야. 코처럼 숨 쉬는 기관에 생기는 병이라서 그래."],
+  ["V59", "채소를 골고루 많이 먹으면 똥이 부드러워져서 변비에 안 걸려. 운동을 해도 변비에 안 걸려."],
+];
+
+const $ = (id) => document.getElementById(id);
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let index = 0, rec = null, finals = [], stopAt = 0;
+
+const store = () => JSON.parse(localStorage.getItem("mappin-stt-browser") || "{}");
+const save = (data) => localStorage.setItem("mappin-stt-browser", JSON.stringify(data));
+const person = () => $("person").value.trim();
+
+function render() {
+  const [id, text] = SCRIPTS[index];
+  $("caseId").textContent = id;
+  $("caseNo").textContent = `${index + 1} / ${SCRIPTS.length}`;
+  $("script").textContent = text;
+  const mine = store()[person()] || {};
+  $("final").textContent = mine[id]?.text || "";
+  $("interim").textContent = "";
+  $("status").textContent = mine[id] ? `저장됨 (확정까지 ${mine[id].seconds}초)` : "";
+  $("progress").textContent = person() ? `${Object.keys(mine).length} / ${SCRIPTS.length} 문장 완료` : "이름을 먼저 적어 주세요.";
+  $("prev").disabled = index === 0;
+  $("next").disabled = index === SCRIPTS.length - 1;
+  const body = $("table").querySelector("tbody");
+  body.innerHTML = "";
+  for (const [cid] of SCRIPTS) {
+    if (!mine[cid]) continue;
+    const tr = document.createElement("tr");
+    for (const v of [cid, mine[cid].text, `${mine[cid].seconds}초`]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+}
+
+function start() {
+  if (!person()) { $("person").focus(); $("status").textContent = "이름을 먼저 적어 주세요."; return; }
+  finals = []; stopAt = 0;
+  $("final").textContent = ""; $("interim").textContent = "";
+  rec = new Recognition();
+  rec.lang = "ko-KR"; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finals.push(t.trim()); else interim += t;
+    }
+    $("final").textContent = finals.join(" ");
+    $("interim").textContent = interim ? " " + interim : "";
+  };
+  rec.onerror = (e) => { $("status").textContent = `오류: ${e.error}`; };
+  rec.onend = () => {
+    const seconds = stopAt ? Math.round((performance.now() - stopAt) / 10) / 100 : null;
+    const text = finals.join(" ").trim();
+    $("start").disabled = false; $("stop").disabled = true;
+    if (!stopAt) { $("status").textContent = "녹음이 저절로 끝났어요. 다시 시작해 주세요."; return; }
+    const data = store();
+    data[person()] = data[person()] || {};
+    data[person()][SCRIPTS[index][0]] = { text, seconds };
+    save(data);
+    render();
+  };
+  rec.start();
+  $("start").disabled = true; $("stop").disabled = false;
+  $("status").textContent = "듣는 중…";
+}
+
+function stop() {
+  stopAt = performance.now();
+  $("stop").disabled = true;
+  $("status").textContent = "글로 바꾸는 중…";
+  rec.stop();
+}
+
+function download() {
+  const mine = store()[person()];
+  if (!mine) { $("status").textContent = "저장된 결과가 없습니다."; return; }
+  const rows = SCRIPTS.filter(([id]) => mine[id]).map(([id]) => ({ person: person(), case: id, ...mine[id] }));
+  const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `browser_${person()}.json`;
+  a.click();
+}
+
+if (!Recognition) { $("support").hidden = false; $("start").disabled = true; }
+$("person").value = localStorage.getItem("mappin-stt-person") || "";
+$("person").addEventListener("input", () => { localStorage.setItem("mappin-stt-person", person()); render(); });
+$("start").onclick = start;
+$("stop").onclick = stop;
+$("prev").onclick = () => { index = Math.max(0, index - 1); render(); };
+$("next").onclick = () => { index = Math.min(SCRIPTS.length - 1, index + 1); render(); };
+$("download").onclick = download;
+$("clear").onclick = () => {
+  if (!person() || !confirm(`${person()}님의 결과를 지울까요?`)) return;
+  const data = store(); delete data[person()]; save(data); render();
+};
+render();
+</script>
+</body>
+</html>

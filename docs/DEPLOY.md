@@ -59,4 +59,5 @@ Remove-Item Env:DATABASE_URL
 - **무료 사용량**: 한 달에 750시간까지입니다. 서버 하나는 한 달 내내 켜져 있어도 넘지 않습니다.
 - **파일 저장 안 됨**: 서버 안에 저장한 파일은 다시 켜질 때 사라집니다. 저장할 것은 모두 DB에 넣습니다.
 - **프론트 주소 추가**: Vercel에 프론트를 올리면 Render의 `mappin-api` → **Environment**에서 `CORS_ORIGINS`를 `http://localhost:5173,https://<vercel 주소>`처럼 쉼표로 이어 고칩니다. 고치면 서버가 다시 켜집니다.
+- **음성 인식 키**: 같은 **Environment**에 `OPENAI_API_KEY`를 넣어야 `POST /lessons/{id}/stt`가 동작합니다. 없으면 그 API만 503("글로 써 줄래?")을 돌려주고 나머지는 그대로 동작합니다.
 - **표를 바꿀 때**: Alembic 마이그레이션 파일을 만들어 `main`에 머지하면, 다음 배포 때 서버가 켜지면서 production에도 반영됩니다.

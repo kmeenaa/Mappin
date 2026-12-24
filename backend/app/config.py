@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # 팀 전용 도구(/dev/..., 날짜 건너뛰기)를 켤지. 실제 학생이 쓰기 시작하면 false로 바꿉니다.
     enable_dev_tools: bool = True
 
+    # 음성 인식(POST /lessons/{id}/stt). 키가 없으면 그 API만 503을 돌려주고 나머지는 그대로 동작합니다.
+    openai_api_key: str | None = None
+    openai_stt_model: str = "gpt-4o-transcribe"
+    stt_timeout_seconds: float = 15
+
     @property
     def sqlalchemy_url(self) -> str:
         """SQLAlchemy가 psycopg(3) 드라이버를 쓰도록 주소 앞부분만 바꿉니다."""
