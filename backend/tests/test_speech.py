@@ -68,6 +68,14 @@ def test_only_words_the_child_wrote_are_used(client, c4):
     assert res.json()["text"] == "혀랙이 현관을 타고 가" and fake.calls[1][2] == []
 
 
+def test_comma_joined_words_are_split(client, c4):
+    # Swagger 화면은 목록을 "혈액,혈관"처럼 한 칸에 이어 보냅니다
+    fake = _use(FakeTranscriber())
+    res = _post(client, c4.id, words=["혈액, 혈관", ""])
+    assert res.json()["text"] == "혈액이 혈관을 타고 가"
+    assert fake.calls[0][2] == ["혈액", "혈관"]
+
+
 def test_audio_checks(client, c4):
     fake = _use(FakeTranscriber())
     assert _post(client, c4.id, content_type="text/plain").status_code == 415
