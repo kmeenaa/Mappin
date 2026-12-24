@@ -1,0 +1,42 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="72" height="97.5" viewBox="0 0 72 97.5" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="&#236;&#132;&#160;&#236;&#131;&#157;&#235;&#139;&#152;(&#235;&#130;&#152;) &#236;&#186;&#144;&#235;&#166;&#173;&#237;&#132;&#176;(3D &#236;&#158;&#144;&#235;&#166;&#172;)">
+<ellipse id="&#234;&#183;&#184;&#235;&#166;&#188;&#236;&#158;&#144;" opacity="0.2" cx="36.75" cy="92.25" rx="26.25" ry="5.25" fill="#4A3426"/>
+<g id="&#235;&#139;&#164;&#235;&#166;&#172;">
+<rect x="23.25" y="72.75" width="9" height="16.5" rx="4.5" fill="#F3DFB4"/>
+<rect x="23.25" y="72.75" width="9" height="16.5" rx="4.5" stroke="#8F5A32" stroke-width="1.5"/>
+</g>
+<g id="&#235;&#139;&#164;&#235;&#166;&#172;_2">
+<rect x="39.75" y="72.75" width="9" height="16.5" rx="4.5" fill="#F3DFB4"/>
+<rect x="39.75" y="72.75" width="9" height="16.5" rx="4.5" stroke="#8F5A32" stroke-width="1.5"/>
+</g>
+<g id="&#235;&#170;&#184;">
+<ellipse cx="36" cy="62.25" rx="21" ry="18.75" fill="#F3DFB4"/>
+<mask id="stroke0_0_27" fill="white">
+<path d="M57 62.25C57 72.6053 47.598 81 36 81C24.402 81 15 72.6053 15 62.25C15 51.8947 24.402 43.5 36 43.5C47.598 43.5 57 51.8947 57 62.25Z"/>
+</mask>
+<ellipse cx="36" cy="62.25" rx="21" ry="18.75" stroke-width="3.75" stroke="#8F5A32" mask="url(#stroke0_0_27)"/>
+</g>
+<g id="&#236;&#161;&#176;&#235;&#129;&#188;">
+<rect x="21" y="48" width="30" height="27" rx="9" fill="#3F7A3B"/>
+</g>
+<g id="&#234;&#183;&#128;">
+<rect x="23.25" y="0.75" width="9" height="28.5" rx="4.5" fill="#F3DFB4"/>
+<rect x="23.25" y="0.75" width="9" height="28.5" rx="4.5" stroke="#8F5A32" stroke-width="1.5"/>
+</g>
+<g id="&#234;&#183;&#128;_2">
+<rect x="41.25" y="0.75" width="9" height="28.5" rx="4.5" fill="#F3DFB4"/>
+<rect x="41.25" y="0.75" width="9" height="28.5" rx="4.5" stroke="#8F5A32" stroke-width="1.5"/>
+</g>
+<g id="&#235;&#168;&#184;&#235;&#166;&#172;">
+<ellipse cx="36" cy="36" rx="22.5" ry="19.5" fill="#F3DFB4"/>
+<mask id="stroke1_0_27" fill="white">
+<path d="M58.5 36C58.5 46.7696 48.4264 55.5 36 55.5C23.5736 55.5 13.5 46.7696 13.5 36C13.5 25.2304 23.5736 16.5 36 16.5C48.4264 16.5 58.5 25.2304 58.5 36Z"/>
+</mask>
+<ellipse cx="36" cy="36" rx="22.5" ry="19.5" stroke-width="3.75" stroke="#8F5A32" mask="url(#stroke1_0_27)"/>
+</g>
+<ellipse id="&#235;&#136;&#136;" cx="29.625" cy="34.5" rx="2.625" ry="3" fill="#4A3426"/>
+<ellipse id="&#235;&#136;&#136;_2" cx="43.125" cy="34.5" rx="2.625" ry="3" fill="#4A3426"/>
+<ellipse id="&#235;&#179;&#188;" cx="26.625" cy="43.125" rx="4.125" ry="2.625" fill="#F59A8C"/>
+<ellipse id="&#235;&#179;&#188;_2" cx="46.125" cy="43.125" rx="4.125" ry="2.625" fill="#F59A8C"/>
+</g>
+</svg>

@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+/* 디자인 토큰 (docs/screens.md 3-5, 3-8). 디자인이 정해지면 값만 바꾼다. */
+:root {
+  /* 나무 */
+  --color-wood-dark: #8f5a32;
+  --color-wood: #b9793f;
+  --color-wood-light: #e0aa72;
+
+  /* 종이와 벽 */
+  --color-paper: #fff9ea;
+  --color-cream: #f3dfb4;
+
+  /* 식물 */
+  --color-leaf-dark: #3f7a3b;
+  --color-leaf: #6fae5a;
+  --color-meadow: #9ccf72;
+
+  /* 칠판 */
+  --color-board: #2f5a45;
+  --color-board-deep: #17483a;
+  --color-chalk: #f4f7f2;
+  --color-chalk-yellow: #ffd84d;
+  --color-chalk-pink: #ffb8c4;
+
+  /* 하늘과 강조 */
+  --color-sky: #bfe6f2;
+  --color-sun: #ffcf4a;
+  --color-coral: #d9705c;
+  --color-coral-dark: #b4493a;
+  --color-blush: #f59a8c;
+
+  /* 판서 시안 전용 토큰 (3-5) */
+  --color-point: #ffd84d;
+  --color-empty: #ffa9b8;
+
+  /* 글자 */
+  --color-ink: #4a3426;
+  --color-ink-soft: #7d6554;
+}
+
+@theme inline {
+  --color-wood-dark: var(--color-wood-dark);
+  --color-wood: var(--color-wood);
+  --color-wood-light: var(--color-wood-light);
+  --color-paper: var(--color-paper);
+  --color-cream: var(--color-cream);
+  --color-leaf-dark: var(--color-leaf-dark);
+  --color-leaf: var(--color-leaf);
+  --color-meadow: var(--color-meadow);
+  --color-board: var(--color-board);
+  --color-board-deep: var(--color-board-deep);
+  --color-chalk: var(--color-chalk);
+  --color-chalk-yellow: var(--color-chalk-yellow);
+  --color-chalk-pink: var(--color-chalk-pink);
+  --color-sky: var(--color-sky);
+  --color-sun: var(--color-sun);
+  --color-coral: var(--color-coral);
+  --color-coral-dark: var(--color-coral-dark);
+  --color-blush: var(--color-blush);
+  --color-point: var(--color-point);
+  --color-empty: var(--color-empty);
+  --color-ink: var(--color-ink);
+  --color-ink-soft: var(--color-ink-soft);
+
+  --font-sans: var(--font-omyu-pretty), sans-serif;
+  --font-display: var(--font-katuri), sans-serif;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  /* Figma 시안의 글자 줄 높이(normal)와 같게 맞춘다. */
+  line-height: normal;
+}
+
+/* 판서: 묶기 올가미는 시안처럼 흰 점선 */
+.react-flow__selection {
+  border: 2px dashed var(--color-chalk);
+  border-radius: 16px;
+  background: transparent;
+}
+.react-flow__nodesselection-rect {
+  display: none;
+}
+
+/* 버튼 글씨는 모두 카투리체로 */
+@layer base {
+  button {
+    font-family: var(--font-katuri), sans-serif;
+  }
+}
+
+@keyframes pin-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+/* 튜토리얼: 수업 준비 바가 끝까지 찼을 때 반짝임 */
+@keyframes ready-shine {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18) saturate(1.2); }
+}
+
+/* 튜토리얼: 교장선생님이 오른쪽 위에서 날아와 앉는다 */
+@keyframes owl-fly-in {
+  0% { opacity: 0; transform: translate(280px, -220px) rotate(8deg); }
+  70% { opacity: 1; transform: translate(-6px, 8px) rotate(-2deg); }
+  100% { opacity: 1; transform: translate(0, 0) rotate(0); }
+}
+
+/* 튜토리얼: 카드나 알림이 아래에서 살짝 떠오르며 나타난다 */
+@keyframes tutorial-pop {
+  0% { opacity: 0; transform: translateY(12px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-motion { animation: none !important; }
+}
