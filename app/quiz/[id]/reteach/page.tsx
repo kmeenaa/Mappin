@@ -1,0 +1,262 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { api } from "@/lib/api";
+import { copy } from "@/content/copy";
+import type { Board, Child, QuizItem, Utterance } from "@/lib/types";
+import { useQuizStore } from "@/stores/quizStore";
+import { routeForQuiz } from "@/lib/rules/quizRoutes";
+import { MicInput, type ConfirmedUtterance } from "@/components/session/MicInput";
+import type { ChatMessage } from "@/components/session/ChatLog";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { QuizShell } from "@/components/quiz/QuizShell";
+import { ReviewPanel } from "@/components/quiz/ReviewPanel";
+import { StudentWave } from "@/components/world/StudentWave";
+
+const MAX_RE_EXPLAINS = 2;
+
+// 객관식은 고른 번호가 아니라 보기 글을 보여준다. 모르겠다는 답은 그대로 둔다.
+function answerText(item: QuizItem): string {
+  if (item.qtype === "multiple_choice" && item.choices && item.choices[item.aiAnswer]) {
+    return item.choices[item.aiAnswer];
+  }
+  return item.aiAnswer === "모르겠어요" ? copy.quiz.notLearned : item.aiAnswer;
+}
+
+// D4. 다시 설명하기 (docs/screens.md D4, Figma 8:195)
+export default function QuizReteachPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: quizId } = use(params);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const itemIdParam = searchParams.get("item");
+  const isAskBack = searchParams.get("mode") === "askback";
+
+  const [ready, setReady] = useState(false);
+  const [child, setChild] = useState<Child | null>(null);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [explained, setExplained] = useState(false);
+  const [showBoard, setShowBoard] = useState(false);
+
+  const quiz = useQuizStore((state) => state.quiz);
+  const hydrate = useQuizStore((state) => state.hydrate);
+  const requestHint = useQuizStore((state) => state.requestHint);
+  const reExplainItem = useQuizStore((state) => state.reExplainItem);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const loaded = await api.getQuiz(quizId);
+      if (cancelled) return;
+      hydrate(loaded);
+      const [session, children] = await Promise.all([api.getSession(loaded.sessionId), api.getChildren()]);
+      if (cancelled) return;
+      setChild(children.find((c) => c.id === session.childId) ?? null);
+      setBoard(session.board);
+      if (loaded.status !== "in_progress") {
+        router.replace(routeForQuiz(loaded));
+        return;
+      }
+      setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quizId]);
+
+  if (!ready || !quiz || !board) return null;
+
+  const voiceAllowed = child?.voiceAllowed ?? false;
+
+  // 되묻기 모드: 다 맞은 날, 학생이 한 문제를 왜 그런지 묻는다
+  if (isAskBack) {
+    const followupItem = quiz.followup ? quiz.items.find((i) => i.itemId === quiz.followup) : quiz.items[0];
+    const itemNumber = followupItem ? quiz.items.indexOf(followupItem) + 1 : 1;
+    const askBackMessages: ChatMessage[] = [
+      { id: "askback-line", speaker: "student", text: copy.quiz.reteach.askBackLine(itemNumber) },
+      ...chatMessages,
+      ...(explained ? [{ id: "askback-ack", speaker: "student" as const, text: copy.quiz.reteach.askBackAck }] : []),
+    ];
+
+    return (
+      <QuizShell currentStep={3} onExit={() => router.push("/home")}>
+        <div className="absolute top-[77px] left-[25px] flex h-[598px] w-[598px] flex-col items-center gap-4 rounded-[28px] border-2 border-wood-light bg-paper p-[26px] shadow-[0px_12px_24px_0px_#4a33263d]">
+          <div className="relative h-[170px] w-[170px] shrink-0">
+            <StudentWave size={{ width: 170, height: 170 }} fallback={null} />
+          </div>
+          <p className="font-display text-2xl text-ink">{copy.quiz.reteach.askBackLine(itemNumber)}</p>
+          {followupItem ? (
+            <div className="flex w-full flex-col gap-1.5 rounded-[14px] bg-sky p-4">
+              <p className="text-[13px] text-ink-soft">{copy.quiz.reteach.numberChip(itemNumber)}</p>
+              <p className="font-display text-[22px] text-ink">{followupItem.prompt}</p>
+              <p className="text-[15px] text-ink-soft">{answerText(followupItem)}</p>
+            </div>
+          ) : null}
+        </div>
+
+        <ReviewPanel messages={askBackMessages} showBoard={false} onToggleBoard={() => {}} action="sit-listen">
+          {!explained ? (
+            <MicInput
+              wordHints={[]}
+              voiceAllowed={voiceAllowed}
+              onConfirmed={(confirmed) => {
+                setChatMessages((prev) => [...prev, { id: crypto.randomUUID(), speaker: "teacher", text: confirmed.confirmedText }]);
+                if (confirmed.confirmedText.length >= 5) setExplained(true);
+              }}
+            />
+          ) : null}
+        </ReviewPanel>
+
+        {explained ? (
+          <div className="absolute right-8 bottom-8">
+            <Button onClick={() => router.push(`/quiz/${quizId}/done`)}>{copy.quiz.askBackDone}</Button>
+          </div>
+        ) : null}
+      </QuizShell>
+    );
+  }
+
+  // 일반 다시 설명 모드
+  const item = quiz.items.find((i) => i.itemId === itemIdParam);
+  const itemNumber = item ? quiz.items.indexOf(item) + 1 : 0;
+  const isWrong = Boolean(item?.result && item.result.state !== "correct");
+  const canReExplain = item?.result ? item.result.canReExplain && item.result.reExplainsLeft > 0 : false;
+  const isRound1 = quiz.roundNo === 1;
+  const isForgotten = !isRound1 && isWrong;
+  const usedRetries = item?.result ? MAX_RE_EXPLAINS - item.result.reExplainsLeft : 0;
+  const hintsLeft = item ? Math.max(item.hintSteps - item.hints.length, 0) : 0;
+
+  const messages: ChatMessage[] = [
+    { id: "ask-why-wrong", speaker: "student", text: copy.quiz.reteach.askWhyWrong },
+    ...chatMessages,
+  ];
+
+  const wordHints = [
+    ...board.cards.map((c) => c.text),
+    ...board.boxes.map((b) => b.name),
+    ...board.lines.map((l) => l.label).filter((label): label is string => Boolean(label)),
+  ];
+
+  async function handleConfirmed(confirmed: ConfirmedUtterance) {
+    if (!itemIdParam) return;
+    const utterance: Utterance = {
+      id: crypto.randomUUID(),
+      kind: "reteach",
+      input: confirmed.input,
+      rawText: confirmed.rawText,
+      correctedText: confirmed.correctedText,
+      confirmedText: confirmed.confirmedText,
+      itemId: itemIdParam,
+      createdAt: new Date().toISOString(),
+    };
+    await reExplainItem(itemIdParam, utterance);
+    setChatMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+  }
+
+  async function handleHint() {
+    if (!item || !itemIdParam) return;
+    await requestHint(itemIdParam, (item.hints.length + 1) as 1 | 2);
+  }
+
+  function handleContinue() {
+    const updated = useQuizStore.getState().quiz!;
+    const wrongItems = updated.items.filter((i) => i.result && i.result.state !== "correct");
+    const currentIdx = wrongItems.findIndex((i) => i.itemId === itemIdParam);
+    if (currentIdx < wrongItems.length - 1) {
+      router.push(`/quiz/${quizId}/reteach?item=${wrongItems[currentIdx + 1].itemId}`);
+    } else {
+      router.push(`/quiz/${quizId}/grade`);
+    }
+  }
+
+  return (
+    <QuizShell currentStep={3} onExit={() => router.push("/home")}>
+      {/* 왼쪽: 틀린 문제 카드 */}
+      <div className="absolute top-[77px] left-[25px] flex h-[598px] w-[598px] flex-col items-start gap-4 overflow-y-auto rounded-[28px] border-2 border-wood-light bg-paper p-[26px] shadow-[0px_12px_24px_0px_#4a33263d]">
+        {item ? (
+          <>
+            <div className="flex items-center gap-2 text-[13px] text-ink">
+              <span className="rounded-full bg-cream px-3 py-1">{copy.quiz.reteach.numberChip(itemNumber)}</span>
+              <span className="rounded-full bg-point px-3 py-1">{copy.quiz.roundLabel(quiz.roundNo)}</span>
+              <span className="rounded-full bg-cream px-3 py-1">
+                {copy.quiz.reteach.retriesChip(usedRetries, MAX_RE_EXPLAINS)}
+              </span>
+            </div>
+            <h1 className="w-full font-display text-[28px] leading-tight text-ink">{item.prompt}</h1>
+
+            <div className="flex w-full flex-col gap-1.5 rounded-[14px] bg-sky p-4">
+              <p className="text-[13px] text-ink-soft">{copy.quiz.reteach.studentAnswerLabel}</p>
+              <p className="font-display text-[24px] text-ink">{answerText(item)}</p>
+              {item.aiReason ? <p className="text-[14px] text-ink-soft">&ldquo;{item.aiReason}&rdquo;</p> : null}
+            </div>
+
+            {/* 정답은 다시 설명할 기회를 다 쓴 뒤에만 열린다 (서버가 그때까지 null을 보낸다) */}
+            {isWrong && !canReExplain && item.result ? (
+              <div className="w-full rounded-[14px] border-2 border-leaf bg-paper p-4">
+                {item.result.correctAnswer ? (
+                  <p className="font-display text-[20px] text-ink">{copy.quiz.reteach.correctAnswer(item.result.correctAnswer)}</p>
+                ) : null}
+                {item.result.answerReason ? <p className="mt-1 text-[15px] text-ink-soft">{item.result.answerReason}</p> : null}
+              </div>
+            ) : null}
+
+            {/* 1회차는 힌트와 판서 고치기, 2·3회차는 잊어버렸다는 알림만 */}
+            {canReExplain ? (
+              <div className="flex w-full flex-col items-start gap-2.5 rounded-[14px] bg-cream p-4">
+                {isForgotten ? (
+                  <p className="text-base text-coral-dark">{copy.quiz.forgottenNotice}</p>
+                ) : (
+                  <>
+                    <p className="text-base text-ink">{copy.quiz.reteach.guide}</p>
+                    {item.hints.map((hint) => (
+                      <p key={hint.step} className="w-full rounded-lg bg-paper px-3 py-2 text-[15px] text-ink">
+                        {hint.text}
+                      </p>
+                    ))}
+                    <div className="flex items-center gap-2">
+                      {item.canHint ? (
+                        <Button variant="secondary" className="h-[59px]" onClick={handleHint}>
+                          <Icon name="bulb" className="mr-2" />
+                          {copy.quiz.reteach.hintButton(hintsLeft)}
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="secondary"
+                        className="h-[59px]"
+                        onClick={() => router.push(`/session/${quiz.sessionId}/board`)}
+                      >
+                        <Icon name="crayon" className="mr-2" />
+                        {copy.quiz.editBoard}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      <ReviewPanel
+        messages={messages}
+        board={board}
+        showBoard={showBoard}
+        onToggleBoard={() => setShowBoard((v) => !v)}
+        action="sit-listen"
+      >
+        {canReExplain ? <MicInput wordHints={wordHints} voiceAllowed={voiceAllowed} onConfirmed={handleConfirmed} /> : null}
+      </ReviewPanel>
+
+      <div className="absolute right-8 bottom-8">
+        {canReExplain ? (
+          <Button onClick={() => router.push(`/quiz/${quizId}/solve?item=${itemIdParam}`)}>{copy.quiz.retrySolve}</Button>
+        ) : (
+          <Button onClick={handleContinue}>{copy.quiz.next}</Button>
+        )}
+      </div>
+    </QuizShell>
+  );
+}
