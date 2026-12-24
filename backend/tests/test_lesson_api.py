@@ -86,7 +86,16 @@ def test_board_versions(client, lesson):
         "from": "card-1",
         "to": "card-2",
         "label": "먹어요",
+        "direction": "forward",  # 안 보내면 from → to
     }
+
+    both = {**BOARD, "lines": [{**BOARD["lines"][0], "direction": "both"}]}
+    assert saved(both) == {"version": 3, "changed": True}
+    detail = client.get(f"/sessions/{sid}").json()
+    assert detail["board"]["data"]["lines"][0]["direction"] == "both"
+
+    wrong = {**BOARD, "lines": [{**BOARD["lines"][0], "direction": "backward"}]}
+    assert client.put(f"/sessions/{sid}/board", json=wrong).status_code == 422
 
 
 # ── 핵심 단어 채움 ────────────────────────────────────

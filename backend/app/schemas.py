@@ -152,6 +152,10 @@ class Line(BaseModel):
     from_: str = Field(alias="from", description="카드 또는 상자의 id")
     to: str = Field(description="카드 또는 상자의 id")
     label: str | None = Field(default=None, max_length=50)
+    direction: Literal["forward", "both"] = Field(
+        default="forward",
+        description="화살표 방향. forward는 from → to, both는 양쪽(↔). 반대 방향이면 from과 to를 바꿔 보냅니다",
+    )
 
 
 class Board(BaseModel):
