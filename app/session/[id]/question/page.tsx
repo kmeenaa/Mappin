@@ -1,0 +1,150 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+import { copy } from "@/content/copy";
+import type { Line as BoardLine, Session, Utterance } from "@/lib/types";
+import { routeForStep } from "@/lib/rules/sessionRoutes";
+import { withEun, withGwa } from "@/lib/rules/korean";
+import { SessionShell } from "@/components/session/SessionShell";
+import type { ConfirmedUtterance } from "@/components/session/MicInput";
+import { DialogueBubble, type DialogueMessage } from "@/components/session/DialogueBubble";
+import { ReadOnlyBoardFrame } from "@/components/board/ReadOnlyBoardFrame";
+import { STUDENT_SEAT, StudentWorld } from "@/components/world/StudentWorld";
+import { Button } from "@/components/ui/Button";
+
+const MAX_QUESTIONS = 3;
+
+export default function QuestionPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: sessionId } = use(params);
+  const router = useRouter();
+
+  const [session, setSession] = useState<Session | null>(null);
+  const [voiceAllowed, setVoiceAllowed] = useState(false);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [answered, setAnswered] = useState<Set<string>>(new Set());
+  const [typing, setTyping] = useState(false);
+  const [nickname, setNickname] = useState<string | null>(null);
+  const [chatMessages, setDialogueMessages] = useState<DialogueMessage[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [loaded, children] = await Promise.all([api.getSession(sessionId), api.getChildren()]);
+      if (cancelled) return;
+      if (loaded.step === "keywords" || loaded.step === "board" || loaded.step === "explain") {
+        router.replace(routeForStep(loaded.step, sessionId));
+        return;
+      }
+      setSession(loaded);
+      const child = children.find((c) => c.id === loaded.childId);
+      setVoiceAllowed(child?.voiceAllowed ?? false);
+      setNickname(child?.nickname ?? null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, router]);
+
+  if (!session) {
+    return (
+      <div className="flex h-dvh items-center justify-center text-ink-soft">
+        <p>불러오는 중</p>
+      </div>
+    );
+  }
+
+  const unlabeledLinks: BoardLine[] = session.board.lines
+    .filter((line) => !line.label || line.label.trim() === "")
+    .slice(0, MAX_QUESTIONS);
+  const link = unlabeledLinks[currentIndex] ?? null;
+  const isLast = currentIndex >= unlabeledLinks.length - 1;
+
+  function cardText(cardId: string): string {
+    return session?.board.cards.find((c) => c.id === cardId)?.text ?? "";
+  }
+
+  async function goToCheck() {
+    await api.setSessionStep(sessionId, "check");
+    router.push(routeForStep("check", sessionId));
+  }
+
+  async function advance() {
+    if (isLast) {
+      await goToCheck();
+    } else {
+      setCurrentIndex((i) => i + 1);
+      setDialogueMessages([]);
+    }
+  }
+
+  async function handleConfirmed(confirmed: ConfirmedUtterance) {
+    if (!link) return;
+    const utterance: Utterance = {
+      id: crypto.randomUUID(),
+      kind: "answer",
+      input: confirmed.input,
+      rawText: confirmed.rawText,
+      correctedText: confirmed.correctedText,
+      confirmedText: confirmed.confirmedText,
+      lineId: link.id,
+      createdAt: new Date().toISOString(),
+    };
+    const updated = await api.saveUtterance(sessionId, utterance);
+    setSession(updated);
+    setAnswered((prev) => new Set(prev).add(link.id));
+    setDialogueMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+  }
+
+  if (unlabeledLinks.length === 0 || !link) {
+    void goToCheck();
+    return null;
+  }
+
+  const questionText = copy.question.askWhyLinked(withGwa(cardText(link.from)), withEun(cardText(link.to)));
+  const hasAnswered = answered.has(link.id);
+
+  // 대화창에는 가장 최근 말을 보여준다: 학생의 질문, 아이가 답하면 아이의 답
+  const answer = chatMessages.length > 0 ? chatMessages[chatMessages.length - 1] : null;
+  const latest: DialogueMessage = answer ?? { id: `q-${link.id}`, speaker: "student", text: questionText };
+
+  return (
+    <SessionShell
+      layout="stage"
+      currentStep="question"
+      saveStatus="saved"
+      onExit={() => router.push("/home")}
+    >
+      {/* 왼쪽: 칠판. 질문한 선을 노란 점선으로 강조하고, 보기만 한다 */}
+      <ReadOnlyBoardFrame board={session.board} highlightLineId={link.id}>
+        <span className="absolute top-[96px] right-[412px] rounded-full bg-sun px-3 py-1 text-sm whitespace-nowrap text-ink">
+          {copy.question.counter(currentIndex + 1, unlabeledLinks.length)}
+        </span>
+      </ReadOnlyBoardFrame>
+
+      {/* 오른쪽: 3D 학생. 질문하는 글자가 나오는 동안만 손을 든다 */}
+      <StudentWorld feet={STUDENT_SEAT} action="sit-idle" raiseHand={typing && latest.speaker === "student"} />
+
+      {/* 아래: 대화창. 칠판과 같은 너비와 시작점. 말하기(마이크)와 글쓰기는 이 안에서 한다. 답한 뒤에도 더 말할 수 있다 */}
+      <div className="absolute bottom-8 left-[14px]">
+        <DialogueBubble
+          message={latest}
+          teacherTag={nickname ?? copy.explain.teacherTag}
+          studentTag={copy.explain.studentTag}
+          onTypingChange={setTyping}
+          input={{ wordHints: [], voiceAllowed, onConfirmed: handleConfirmed }}
+        />
+      </div>
+
+      <div className="absolute right-8 bottom-8 flex items-center gap-3 whitespace-nowrap">
+        <Button variant="soft" className="h-[55px]" onClick={advance}>
+          {copy.question.skip}
+        </Button>
+        <Button className="h-14" disabled={!hasAnswered} onClick={advance}>
+          {isLast ? copy.question.doneToCheck : copy.question.next}
+        </Button>
+      </div>
+    </SessionShell>
+  );
+}

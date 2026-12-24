@@ -21,8 +21,13 @@ node_modules/
 dist/
 build/
 .vite/
+.next/
+next-env.d.ts
+AGENTS.md
 npm-debug.log*
 yarn-error.log*
+coverage/
+*.tsbuildinfo
 
 # ===== 에디터 / OS =====
 .vscode/
@@ -35,3 +40,6 @@ desktop.ini
 *.sqlite3
 *.db
 uploads/
+
+# ===== 3D 모델 원본 (public/models/에 최적화본만 커밋) =====
+assets-source/

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "unit-1",
+    "order": 1,
+    "title": "지층과 화석",
+    "ready": false,
+    "semester": "5-1"
+  },
+  {
+    "id": "unit-3",
+    "order": 2,
+    "title": "빛의 성질",
+    "ready": false,
+    "semester": "5-1"
+  },
+  {
+    "id": "unit-4",
+    "order": 3,
+    "title": "용해와 용액",
+    "ready": false,
+    "semester": "5-1"
+  },
+  {
+    "id": "unit-2",
+    "order": 4,
+    "title": "우리 몸의 구조와 기능",
+    "ready": true,
+    "semester": "5-1"
+  },
+  {
+    "id": "unit-5-1",
+    "order": 1,
+    "title": "혼합물의 분리",
+    "ready": false,
+    "semester": "5-2"
+  },
+  {
+    "id": "unit-5-2",
+    "order": 2,
+    "title": "열과 우리 생활",
+    "ready": false,
+    "semester": "5-2"
+  },
+  {
+    "id": "unit-5-3",
+    "order": 3,
+    "title": "날씨와 우리 생활",
+    "ready": false,
+    "semester": "5-2"
+  },
+  {
+    "id": "unit-5-4",
+    "order": 4,
+    "title": "자원과 에너지",
+    "ready": false,
+    "semester": "5-2"
+  }
+]

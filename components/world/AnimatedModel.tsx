@@ -1,0 +1,208 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useAnimations, useGLTF } from "@react-three/drei";
+import { LoopOnce, type AnimationAction, type Group } from "three";
+import { fitModel, GroundShadow } from "@/components/world/Model";
+import { ModelBoundary } from "@/components/world/ModelBoundary";
+import { useTilt } from "@/components/world/tilt";
+import {
+  screenHeight,
+  toWorld,
+  type StagePoint,
+} from "@/components/world/islandLayout";
+
+type Occasional = { animation: string; every: [number, number] }; // every: 이 초 사이마다 한 번
+// 기본 동작 위에 얹는 자세. 동작 전체를 재생하지 않고, 한 장면(holdAt초)에 멈춰 둔 자세를
+// 천천히 섞어 올렸다가 천천히 내린다. 예: 앉아 있는 학생이 손을 드는 자세.
+type Overlay = {
+  animation: string;
+  active: boolean;
+  holdAt: number; // 이 시각의 자세를 쓴다(초)
+  rise: number; // 다 섞이기까지 걸리는 시간(초)
+  fall: number; // 다 빠지기까지 걸리는 시간(초)
+  minHold: number; // 한 번 올리면 적어도 이만큼은 유지한다(초)
+};
+type Props = {
+  url: string;
+  at: StagePoint;
+  height: number;
+  animation: string;
+  occasional?: Occasional; // 기본 동작 사이사이에 한 번씩 하는 동작
+  overlay?: Overlay;
+  rotationY?: number;
+  lift?: number;
+};
+
+function randomBetween([min, max]: [number, number]) {
+  return min + Math.random() * (max - min);
+}
+
+// 한 번만 하고 마지막 자세에서 멈추는 동작으로 바꾼다.
+function clampOnce(action: AnimationAction | null | undefined) {
+  if (!action) return;
+  action.setLoop(LoopOnce, 1);
+  action.clampWhenFinished = true;
+}
+
+// 시간을 멈추고 한 장면의 자세로 둔다.
+function freezeAt(action: AnimationAction, time: number) {
+  action.paused = true;
+  action.time = time;
+}
+
+function switchTo(
+  current: { current: AnimationAction | null },
+  next: AnimationAction | null | undefined,
+) {
+  if (!next || next === current.current) return;
+  current.current?.fadeOut(0.2);
+  next.reset().fadeIn(0.2).play();
+  current.current = next;
+}
+
+function Loaded({
+  url,
+  at,
+  height,
+  animation,
+  occasional,
+  overlay,
+  rotationY = 0,
+  lift = 0,
+}: Props) {
+  const gltf = useGLTF(url);
+  const tilt = useTilt();
+  const fitted = useMemo(
+    () => fitModel(gltf.scene, { height }, tilt),
+    [gltf, height, tilt],
+  );
+  const body = useRef<Group>(null);
+  const { actions, mixer } = useAnimations(gltf.animations, body);
+  const current = useRef<AnimationAction | null>(null);
+  const waiting = useRef(0);
+  const waitFor = useRef(occasional ? randomBetween(occasional.every) : 0);
+  const playingExtra = useRef(false);
+  const overlayWeight = useRef(0);
+  const overlayHeld = useRef(0); // 올린 뒤 흐른 시간(초)
+  const overlayOn = useRef(false);
+
+  const baseName = animation;
+  const extraName = occasional?.animation;
+
+  useEffect(() => {
+    const base = actions[baseName] ?? Object.values(actions)[0] ?? null;
+    base?.reset().fadeIn(0.2).play();
+    current.current = base;
+    return () => {
+      base?.fadeOut(0.2);
+    };
+  }, [actions, baseName]);
+
+  // 사이사이 동작은 한 번 하고 끝나면 기본 동작으로 돌아온다.
+  useEffect(() => {
+    if (!extraName) return;
+    const extra = actions[extraName];
+    clampOnce(extra);
+    const onFinished = (event: { action: AnimationAction }) => {
+      if (event.action !== extra) return;
+      playingExtra.current = false;
+      switchTo(current, actions[baseName]);
+    };
+    mixer.addEventListener("finished", onFinished);
+    return () => mixer.removeEventListener("finished", onFinished);
+  }, [mixer, actions, baseName, extraName]);
+
+  useFrame((_, delta) => {
+    if (overlay) {
+      const pose = actions[overlay.animation];
+      const base = actions[baseName];
+      if (pose && base) {
+        const weight = overlayWeight.current;
+        // 올리는 중이거나, 올린 지 minHold가 안 지났으면 계속 올려 둔다.
+        const wantUp = overlay.active || (weight > 0 && overlayHeld.current < overlay.minHold);
+        if (wantUp) {
+          overlayHeld.current += delta;
+          overlayWeight.current = Math.min(1, weight + delta / overlay.rise);
+        } else {
+          overlayWeight.current = Math.max(0, weight - delta / overlay.fall);
+          if (overlayWeight.current === 0) overlayHeld.current = 0;
+        }
+
+        const w = overlayWeight.current;
+        const eased = w * w * (3 - 2 * w); // 시작과 끝이 부드럽게
+        if (w > 0) {
+          if (!overlayOn.current) {
+            pose.reset().play();
+            freezeAt(pose, overlay.holdAt);
+            overlayOn.current = true;
+          }
+          pose.setEffectiveWeight(eased);
+          base.setEffectiveWeight(1 - eased);
+        } else if (overlayOn.current) {
+          pose.stop();
+          base.setEffectiveWeight(1);
+          overlayOn.current = false;
+        }
+      }
+    }
+
+    if (playingExtra.current) return;
+
+    // 기본 동작이 안 돌고 있으면 다시 시작한다. 모델이 막 뜬 순간에 동작 목록이 비어 있으면
+    // 처음 한 번의 시작이 빠져서, 앉은 자세 대신 팔을 벌린 기본 자세로 남는 일이 있었다.
+    const base = actions[baseName];
+    if (base && !base.isRunning()) {
+      base.reset().fadeIn(0.2).play();
+      current.current = base;
+    }
+
+    if (!occasional) return;
+    const extra = actions[occasional.animation];
+    if (!extra) return;
+    waiting.current += delta;
+    if (waiting.current >= waitFor.current) {
+      waiting.current = 0;
+      waitFor.current = randomBetween(occasional.every);
+      playingExtra.current = true;
+      switchTo(current, extra);
+    }
+  });
+
+  return (
+    <group position={toWorld(at, 0, tilt)} rotation={[0, rotationY, 0]}>
+      <GroundShadow radius={fitted.footprint * 0.5} />
+      <group
+        ref={body}
+        position={[0, screenHeight(lift, tilt), 0]}
+        scale={fitted.scale}
+      >
+        <primitive object={fitted.object} position={fitted.offset} />
+      </group>
+    </group>
+  );
+}
+
+// 모델이 안 불러와지면 같은 자리에 기본 도형(캡슐)이 선다.
+function Placeholder({ at, height }: { at: StagePoint; height: number }) {
+  const tilt = useTilt();
+  const [x, , z] = toWorld(at, 0, tilt);
+  return (
+    <mesh position={[x, screenHeight(height, tilt) / 2, z]}>
+      <capsuleGeometry args={[height * 0.22, height * 0.5, 6, 12]} />
+      <meshStandardMaterial color="#e0aa72" />
+    </mesh>
+  );
+}
+
+// 애니메이션이 있는 모델(학생 등)을 한 자리에 세운다.
+export function AnimatedModel(props: Props) {
+  return (
+    <ModelBoundary
+      fallback={<Placeholder at={props.at} height={props.height} />}
+    >
+      <Loaded {...props} />
+    </ModelBoundary>
+  );
+}
