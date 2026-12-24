@@ -28,9 +28,7 @@ function baseSession(overrides: Partial<Session>): Session {
 function makeResult(state: QuizResult["state"]): QuizResult {
   return {
     attemptNo: 0,
-    mark: null,
     aiCorrect: state === "correct",
-    markCorrect: null,
     state,
     evidence: [],
     aiLine: null,

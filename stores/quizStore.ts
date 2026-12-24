@@ -1,12 +1,11 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
-import type { Board, Hint, Quiz, QuizItem, QuizResult, Utterance } from "@/lib/types";
+import type { Board, Hint, Quiz, QuizItem, Utterance } from "@/lib/types";
 
 type QuizStoreState = {
   quiz: Quiz | null;
   hydrate: (quiz: Quiz) => void;
   start: () => Promise<void>;
-  markItem: (itemId: string, mark: "O" | "X") => Promise<QuizResult | null>;
   requestHint: (itemId: string, step: 1 | 2) => Promise<(Hint & { hintsLeft: number }) | null>;
   reExplainItem: (itemId: string, utterance: Utterance) => Promise<QuizItem | null>;
   saveBoard: (board: Board) => Promise<void>;
@@ -27,15 +26,6 @@ export const useQuizStore = create<QuizStoreState>((set, get) => ({
     const { quiz } = get();
     if (!quiz) return;
     set({ quiz: await api.startQuiz(quiz.id) });
-  },
-
-  async markItem(itemId, mark) {
-    const { quiz } = get();
-    if (!quiz) return null;
-    const result = await api.markQuizItem(itemId, mark);
-    const items = quiz.items.map((it) => (it.itemId === itemId ? { ...it, result } : it));
-    set({ quiz: { ...quiz, items } });
-    return result;
   },
 
   async requestHint(itemId, step) {
