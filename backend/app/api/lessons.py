@@ -44,7 +44,10 @@ def speech_to_text(
     audio: Annotated[UploadFile, File(description="녹음 파일 (webm, mp4, m4a, ogg, wav, mp3 …), 10MB까지")],
     words: Annotated[
         list[str],
-        Form(description="아이가 판서에 쓴 카드 글자와 상자 이름. 단어마다 words 칸을 하나씩 보냅니다."),
+        Form(
+            description="아이가 판서에 쓴 카드 글자와 상자 이름. 단어마다 words 칸을 하나씩 보내거나, "
+            "쉼표로 이어 한 칸에 보냅니다 (예: 근육,뼈,아래팔뼈)."
+        ),
     ] = [],
     db: Session = Depends(get_db),
     transcribe: Transcriber | None = Depends(get_transcriber),
@@ -69,7 +72,7 @@ def speech_to_text(
         raise HTTPException(503, "지금은 말로 설명하기를 쓸 수 없어요. 글로 써 줄래?")
 
     forms = _keyword_forms(db, lesson_id)
-    words = [w for w in words if w.strip()][:300]
+    words = _split_words(words)
     hints = [k.word for k in forms if k.word in written_keywords(forms, words)]
     try:
         raw = transcribe(data, f"speech.{ext}", hints).strip()
@@ -83,6 +86,11 @@ def speech_to_text(
         raise HTTPException(422, "잘 안 들렸어요. 다시 말해 줄래?")
     text, changes = correct(raw, forms, words)
     return SttOut(raw_text=raw, text=text, changes=_changes_out(changes))
+
+
+def _split_words(words: list[str]) -> list[str]:
+    """words 칸들을 단어 목록으로. Swagger 화면처럼 쉼표로 이어 보낸 칸은 나눕니다. 300개까지만 씁니다."""
+    return [w.strip() for item in words for w in item.split(",") if w.strip()][:300]
 
 
 def _keyword_forms(db: Session, lesson_id: str) -> list[KeywordForms]:
