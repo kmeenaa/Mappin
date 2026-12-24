@@ -121,7 +121,7 @@ class QuizRoundConfig(Base):
 
     __tablename__ = "quiz_round_config"
 
-    # 0 = 수업 날 기본 문제(아이가 채점), 1~3 = 쪽지시험(자동 채점)
+    # 0 = 수업 날 기본 문제, 1~3 = 쪽지시험 (둘 다 자동 채점)
     round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     day_after: Mapped[int] = mapped_column(Integer)  # 수업 며칠 뒤 (0, 1, 7, 30)
     question_count: Mapped[int] = mapped_column(SmallInteger, server_default=text("5"))
@@ -259,6 +259,7 @@ class QuizAnswer(Base):
     used_fallback: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false")
     )  # 고정 문장으로 대신했는지
+    # child_mark, mark_correct: 아이가 기본 문제를 채점하던 때의 기록. 지금은 쓰지 않음 (새 풀이는 비어 있음)
     child_mark: Mapped[ChildMark | None] = mapped_column(enum_type(ChildMark, "child_mark"))
     mark_correct: Mapped[bool | None] = mapped_column(Boolean)  # 아이 채점이 맞았는지
     revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 정답 공개

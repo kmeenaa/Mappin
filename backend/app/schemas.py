@@ -12,7 +12,6 @@ from app.clock import KST
 from app.quiz.rounds import QuizKind, quiz_kind
 from app.models.enums import (
     AnswerState,
-    ChildMark,
     InputType,
     JudgementState,
     QuestionType,
@@ -64,7 +63,7 @@ class HomeQuiz(BaseModel):
     status: QuizStatus
     is_overdue: bool = Field(description="볼 날짜가 지났는데 아직 안 본 시험")
 
-    @computed_field(description="basic: 수업 날 기본 문제(아이가 채점), quiz: 쪽지시험(채점된 채로 나감)")
+    @computed_field(description="basic: 수업 날 기본 문제, quiz: 쪽지시험 (둘 다 채점된 채로 나감)")
     @property
     def kind(self) -> QuizKind:
         return quiz_kind(self.round_no)
@@ -255,7 +254,7 @@ class QuizScheduled(_Out):
     due_date: date
     status: QuizStatus
 
-    @computed_field(description="basic: 수업 날 기본 문제(아이가 채점), quiz: 쪽지시험(채점된 채로 나감)")
+    @computed_field(description="basic: 수업 날 기본 문제, quiz: 쪽지시험 (둘 다 채점된 채로 나감)")
     @property
     def kind(self) -> QuizKind:
         return quiz_kind(self.round_no)
@@ -280,17 +279,11 @@ class Evidence(BaseModel):
     text: str
 
 
-class MarkIn(BaseModel):
-    mark: ChildMark = Field(description="O: AI 학생의 답이 맞다, X: 틀리다")
-
-
 class MarkResult(BaseModel):
-    """채점 결과. 기본 문제는 아이가 채점한 뒤, 쪽지시험은 처음부터 공개합니다."""
+    """시스템의 채점 결과. 기본 문제도 쪽지시험도 처음부터 공개합니다."""
 
     attempt_no: int = Field(description="0 첫 풀이, 1~2 다시 풀기")
-    mark: ChildMark | None = Field(description="아이의 채점. 쪽지시험은 자동 채점이라 null")
     ai_correct: bool = Field(description="AI 학생의 답이 정답과 같은지")
-    mark_correct: bool | None = Field(description="아이의 채점이 맞았는지. 쪽지시험은 null")
     state: AnswerState
     evidence: list[Evidence] = Field(
         description="판정의 근거가 된 아이의 말. 맞음이거나, 다시 설명이 끝났거나(다 씀), 시험이 끝나면 공개. 그 전에는 빈 목록"
@@ -313,9 +306,7 @@ class QuizItemOut(BaseModel):
     attempt_no: int
     ai_answer: str
     ai_reason: str
-    result: MarkResult | None = Field(
-        description="채점 결과. 쪽지시험은 항상 있고, 기본 문제는 아이가 이 풀이를 채점하기 전에는 null"
-    )
+    result: MarkResult = Field(description="마지막 풀이의 채점 결과")
     hints: list["HintShown"] = Field(description="이 문항에서 본 힌트 (단계 순서)")
     can_hint: bool = Field(description="지금 다음 단계 힌트를 열 수 있는지 (다시 설명할 문항에서만)")
     hint_steps: int = Field(description="이 문항의 힌트 단계 수. 1 = 판서 다시 보기만, 2 = 개념 설명까지")
@@ -341,7 +332,7 @@ class QuizOut(BaseModel):
     items: list[QuizItemOut]
     followup: FollowupOut | None
 
-    @computed_field(description="basic: 수업 날 기본 문제(아이가 채점), quiz: 쪽지시험(채점된 채로 나감)")
+    @computed_field(description="basic: 수업 날 기본 문제, quiz: 쪽지시험 (둘 다 채점된 채로 나감)")
     @property
     def kind(self) -> QuizKind:
         return quiz_kind(self.round_no)
@@ -367,7 +358,6 @@ class QuizResultItem(BaseModel):
     first_state: AnswerState
     final_state: AnswerState
     re_explains: int
-    mark_correct: bool | None = Field(description="아이 채점이 맞았는지. 쪽지시험은 null")
     correct_answer: str
     answer_reason: str
 
