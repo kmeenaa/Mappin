@@ -8,6 +8,8 @@ import {
   Vector3,
 } from "three";
 import type { Bloom, TeacherLook } from "@/lib/types";
+import { studentModelUrl } from "@/content/students";
+import { useStudentAnimal } from "@/stores/studentStore";
 import { AnimatedModel } from "@/components/world/AnimatedModel";
 import { Model } from "@/components/world/Model";
 import { WalkingTeacher } from "@/components/world/WalkingTeacher";
@@ -150,6 +152,7 @@ export function VillageScene({
   /** 내 학생이 야외 책상에서 기다리는 자리. 없으면 그리지 않는다 */
   studentAt: StagePoint | null;
 }) {
+  const animal = useStudentAnimal();
   return (
     <>
       {VILLAGE_PATCHES.map((patch, i) => (
@@ -202,7 +205,7 @@ export function VillageScene({
             size={{ height: 52 }}
           />
           <AnimatedModel
-            url="/models/student-bear.glb"
+            url={studentModelUrl(animal)}
             at={{ x: studentAt.x, y: studentAt.y - 2 }}
             height={80}
             animation="sit-raise"

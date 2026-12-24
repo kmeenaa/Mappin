@@ -3,9 +3,10 @@
 
 import { z } from "zod";
 import { TEACHER_LOOKS } from "@/lib/teachers";
+import { STUDENT_ANIMALS } from "@/content/students";
 
 // 학생은 1종 고정, 이름만 정한다.
-export const studentSchema = z.object({ name: z.string() });
+export const studentSchema = z.object({ animal: z.enum(STUDENT_ANIMALS).default("bear"), name: z.string() });
 
 const tutorialBoardSchema = z.object({
   cards: z.array(z.object({ text: z.string(), x: z.number(), y: z.number(), stage: z.union([z.literal(4), z.literal(5)]) })),
@@ -157,9 +158,7 @@ export const evidenceSchema = z.object({
 
 export const quizResultSchema = z.object({
   attemptNo: z.number(),
-  mark: z.enum(["O", "X"]).nullable(),
   aiCorrect: z.boolean(),
-  markCorrect: z.boolean().nullable(),
   state: aiStateSchema,
   evidence: z.array(evidenceSchema),
   aiLine: z.string().nullable(),

@@ -30,6 +30,12 @@ export const boardHelp: Record<"notStarted" | "allInOneBox" | "loneCard" | "grou
   onTrack: "잘하고 있어요. 계속 이어볼까요?",
 };
 
+// 학생 고르기(A10)에서 교장선생님이 하는 말 (docs/screens.md A10).
+export const studentNewLines = {
+  intro: "마을에 남은 학생이에요. 오늘부터 선생님이 이 친구의 담임 선생님이에요!",
+  enter: "같이 학교에 들어가 볼까요?",
+} as const;
+
 // 튜토리얼에서 교장선생님이 하는 말 (docs/screens.md A9). 장면 순서대로 한 장면에 한 말이다.
 export const tutorialLines = [
   "어서 와요, 선생님! 나는 이 학교 등불을 지키는 교장선생님이에요. 곧 이 학생이 선생님 수업을 들으러 올 거예요.",
@@ -43,3 +49,36 @@ export const tutorialLines = [
   "설탕과 소금은 물에 녹는 물질이라서 용질이에요. 설탕이 물에 녹아 골고루 섞이면 용액이 돼요. 그리고 물은 용매예요.",
   "가르치는 방식에는 정답이 없어요. 내 판서와 설명은 예시일 뿐이에요. 선생님만의 말로 설명해 주세요!",
 ] as const;
+
+// 오프닝(A0): 가입 전에 보여 주는 마을 이야기. 말한 사람이 "교장선생님"인지 "학생"인지 함께 적는다.
+export const openingLetter = {
+  to: "새로 오실 선생님께",
+  body: [
+    "우리 마을 학교에는 선생님이 필요해요.",
+    "궁금한 게 아주 많은 학생이 기다리고 있어요.",
+    "",
+    "꼭 어른이 아니어도 괜찮아요.",
+    "배운 것을 나눠 줄 수 있다면",
+    "누구나 선생님이 될 수 있어요.",
+    "",
+    "등불을 켜고 기다릴게요.",
+  ],
+  from: "교장선생님 드림",
+} as const;
+
+export type OpeningLine = { speaker: "narration" | "guide" | "student"; text: string };
+
+// 장면 2~6. 한 장면에 말이 여러 개면 "다음"으로 차례로 넘긴다.
+export const openingScenes: Record<2 | 3 | 4 | 5 | 6, readonly OpeningLine[]> = {
+  2: [{ speaker: "narration", text: "도시에 큰 학교가 생기자, 선생님도 학생들도 하나둘 마을을 떠났어요." }],
+  3: [
+    { speaker: "guide", text: "정말 와 주셨군요! 이 마을에서는 배운 것을 책이 아니라 나무에 담아요. 숲이 우리의 교과서였지요." },
+    { speaker: "guide", text: "그런데 모두 떠난 뒤로 나무가 자라지 않고, 꽃도 피지 않았어요." },
+  ],
+  4: [{ speaker: "guide", text: "마을에 남은 학생이 있어요. 선생님을 기다리고 있지요." }],
+  5: [{ speaker: "student", text: "선생님, 큰일 났어요! 설탕을 물에 넣었는데 없어졌어요. 누가 훔쳐 갔나 봐요!" }],
+  6: [
+    { speaker: "guide", text: "선생님이 가르친 것은 나무에 그대로 담겨요." },
+    { speaker: "guide", text: "나무와 꽃이 하나둘 늘어나면, 떠났던 친구들에게서 소식이 올지도 몰라요." },
+  ],
+};

@@ -280,6 +280,12 @@ export default function TutorialPage() {
         router.replace("/profiles");
         return;
       }
+      // 가르칠 학생을 고르지 않았다면 먼저 A10으로 보낸다.
+      const child = (await api.getChildren()).find((c) => c.id === id);
+      if (!child?.student) {
+        router.replace("/student/new");
+        return;
+      }
       const tutorial = await api.getTutorialLesson();
       if (cancelled) return;
       setChildId(id);

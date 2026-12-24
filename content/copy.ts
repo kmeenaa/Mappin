@@ -7,6 +7,20 @@ export const copy = {
     backPrev: "이전",
   },
 
+  // 오프닝(A0). 교장선생님과 학생의 말은 content/guide.ts에 있다.
+  opening: {
+    skip: "건너뛰기",
+    next: "다음",
+    becomeTeacher: "선생님 되기",
+    withGuardian: "보호자와 함께 가입해요",
+    letterHint: "편지를 눌러 열어 보세요",
+    letterOpenLabel: "편지 열기",
+    guideTag: "교장선생님",
+    studentTag: "???",
+    noteLines: ["도시로", "이사 갔어요"],
+    sugar: "설탕",
+  },
+
   start: {
     serviceName: "Mappin",
     tagline: "내가 가르친 만큼 자라는 과학 선생님 놀이",
@@ -84,7 +98,7 @@ export const copy = {
     nicknamePlaceholder: "1~8자",
     nicknameHint: "실제 이름은 쓰지 않아도 돼요. 친구에게 보일 수 있어요 (1~8자)",
     gradeOnly: "지금은 5학년만 고를 수 있어요",
-    teacherLabel: "선생님 모습",
+    teacherLabel: "내 캐릭터 고르기",
     teacherOption: (n: number) => `선생님 ${n}`,
     teacherSoon: "준비 중",
     gradeLabel: (g: number) => `${g}학년`,
@@ -93,7 +107,7 @@ export const copy = {
     next: "완료",
     errors: {
       nicknameRequired: "별명을 1~8자로 써주세요",
-      teacherRequired: "선생님 모습을 골라 주세요",
+      teacherRequired: "내 캐릭터를 골라 주세요",
     },
   },
 
@@ -296,6 +310,16 @@ export const copy = {
     guideName: "교장선생님",
     next: "다음",
     start: "좋아요, 시작할래요",
+  },
+
+  // 학생 고르기 (docs/screens.md A10). 동물 이름 말고 설명 문장은 붙이지 않는다.
+  studentNew: {
+    nameLabel: "이름",
+    confirm: "이 친구로 할래요",
+    saving: "저장하는 중이에요",
+    nameEmpty: "이름을 적어 주세요",
+    nameRejected: "이 이름은 쓸 수 없어요. 다른 이름을 지어 주세요",
+    saveFailed: "저장하지 못했어요. 다시 눌러 주세요",
   },
 
   // 튜토리얼 (docs/screens.md A9). 교장선생님이 시연하고 아이는 "다음"으로 넘긴다.
@@ -688,9 +712,6 @@ export const copy = {
   check: {
     title: "확인 문제",
     questionLabel: (n: number) => `${n}번 문제`,
-    markPrompt: "이 답, 맞았을까요?",
-    markO: "O (맞았어요)",
-    markX: "X (아니에요)",
     explainPrompt: "다시 알려주세요",
     hint: "힌트",
     next: "다음 문제",

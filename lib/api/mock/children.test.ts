@@ -52,17 +52,35 @@ describe("아이 상태 갱신", () => {
 
     const welcomed = mockMarkWelcomed(child.id);
     expect(welcomed.welcomedAt).not.toBeNull();
-    // A8 완료 시 기본 이름의 학생이 자동으로 생긴다.
-    expect(welcomed.student?.name).not.toBeNull();
+    // A8만 마쳐서는 학생이 생기지 않는다. A10에서 고른다.
+    expect(welcomed.student).toBeNull();
 
-    const withStudent = mockCreateStudent(child.id, "구름이");
-    expect(withStudent.student?.name).toBe("구름이");
+    const withStudent = mockCreateStudent(child.id, "rabbit", "구름이");
+    expect(withStudent.student).toEqual({ animal: "rabbit", name: "구름이" });
 
     const practiceDone = mockMarkPracticeDone(child.id);
     expect(practiceDone.practiceDoneAt).not.toBeNull();
     // 다른 필드는 그대로 남아 있어야 한다.
     expect(practiceDone.student?.name).toBe("구름이");
     expect(practiceDone.welcomedAt).not.toBeNull();
+  });
+});
+
+describe("학생 고르기 (A10)", () => {
+  const input = { nickname: "솔이", teacher: "boy" as const, voiceAllowed: true, friendsAllowed: false };
+
+  it("이미 고른 아이는 동물을 바꿀 수 없다", () => {
+    const child = mockCreateChild("guardian-pet", input);
+    mockCreateStudent(child.id, "cat", "나비");
+    expect(() => mockCreateStudent(child.id, "bear", "별이")).toThrow();
+    expect(mockGetChild(child.id).student?.animal).toBe("cat");
+  });
+
+  it("비었거나 걸러지는 이름은 저장하지 않는다", () => {
+    const child = mockCreateChild("guardian-pet-2", input);
+    expect(() => mockCreateStudent(child.id, "bear", "   ")).toThrow();
+    expect(() => mockCreateStudent(child.id, "bear", "010-1234-5678")).toThrow();
+    expect(mockGetChild(child.id).student).toBeNull();
   });
 });
 

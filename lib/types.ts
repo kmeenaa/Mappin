@@ -1,6 +1,7 @@
 // docs/screens.md 8-1의 데이터 형식. 화면과 mock, 실제 백엔드가 모두 이 형식을 따른다.
 
 import type { TeacherLook } from "@/lib/teachers";
+import type { StudentAnimal } from "@/content/students";
 
 export type LessonStep = "keywords" | "board" | "explain" | "question" | "check" | "done";
 export type QuizStep = "start" | "solve" | "grade" | "reteach" | "done";
@@ -8,7 +9,7 @@ export type QuizKind = "basic" | "quiz"; // basic = 수업 직후 기본 문제(
 export type Round = 0 | 1 | 2 | 3; // 0 = 기본 문제, 1·7·30일 뒤 쪽지시험
 
 // 학생은 1종 고정, 이름만 정한다.
-export type Student = { name: string };
+export type Student = { animal: StudentAnimal; name: string };
 // A5에서 고르는 선생님(나) 캐릭터 모습. 목록과 모델 주소는 lib/teachers.ts
 export type { TeacherLook };
 
@@ -114,12 +115,10 @@ export type Evidence = {
   text: string;
 };
 
-// 채점 결과 (문항의 result, POST /quiz-items/{id}/mark 응답)
+// 채점 결과 (문항의 result). 기본 문제도 쪽지시험처럼 시작할 때 시스템이 채점해서 함께 온다.
 export type QuizResult = {
   attemptNo: number;
-  mark: "O" | "X" | null; // 기본 문제만 O/X, 쪽지시험은 null
   aiCorrect: boolean;
-  markCorrect: boolean | null; // 쪽지시험은 null
   state: AIState;
   evidence: Evidence[];
   aiLine: string | null;

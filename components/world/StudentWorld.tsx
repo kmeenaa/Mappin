@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { studentModelUrl } from "@/content/students";
+import { useStudentAnimal } from "@/stores/studentStore";
 import { AnimatedModel } from "@/components/world/AnimatedModel";
 import { Model } from "@/components/world/Model";
 import { WorldCanvas, type WorldStatus } from "@/components/world/WorldCanvas";
@@ -37,11 +39,12 @@ const NOTE_LEAN = 0;
 // 설명하기 같은 분할 화면의 3D 학생. 의자에 앉아 있고, 가끔 고개를 끄덕인다.
 // 반응은 이해했는지를 뜻하지 않는다 (docs/screens.md C3).
 export function StudentWorld({ feet, action, raiseHand = false, scale = 1, onStatus, fallback = null }: StudentWorldProps) {
+  const animal = useStudentAnimal();
   return (
     <WorldCanvas onStatus={onStatus ?? (() => {})} fallback={fallback} tilt={STUDENT_TILT}>
       <Model url="/models/student-chair.glb" at={{ x: feet.x, y: feet.y - 11 * scale * DEPTH }} size={{ height: 156 * scale }} />
       <AnimatedModel
-        url="/models/student-bear.glb"
+        url={studentModelUrl(animal)}
         at={{ x: feet.x, y: feet.y - 4 * scale * DEPTH }}
         height={267 * scale}
         animation={action}

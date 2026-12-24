@@ -8,7 +8,6 @@ import type {
   LessonStep,
   Quiz,
   QuizItem,
-  QuizResult,
   Hint,
   Session,
   UnitMap,
@@ -18,6 +17,7 @@ import type {
   TutorialLesson,
   WeekPlan,
 } from "@/lib/types";
+import type { StudentAnimal } from "@/content/students";
 
 // A3에서 받는 선택 항목. 필수 항목(terms, childData)은 모두 켜져야 가입을 끝낼 수 있다.
 export type ConsentSelections = {
@@ -51,6 +51,9 @@ export type ApiClient = {
   login(email: string, password: string): Promise<void>;
   logout(): Promise<void>;
   isLoggedIn(): Promise<boolean>;
+  /** A0 오프닝: 끝까지 본 시각을 이 기기에서 읽고 남긴다. 서버로는 보내지 않는다 */
+  getOpeningSeenAt(): Promise<string | null>;
+  markOpeningSeen(): Promise<void>;
   /** A7 프로필 목록: 지금 로그인한 보호자의 아이만 */
   getMyChildren(): Promise<Child[]>;
   createChild(input: { nickname: string; teacher: TeacherLook; voiceAllowed: boolean; friendsAllowed: boolean }): Promise<Child>;
@@ -69,7 +72,7 @@ export type ApiClient = {
   /** A8 "좋아요, 시작할래요" */
   markWelcomed(childId: string): Promise<Child>;
   /** A9 "우리 반으로!": 학생 이름을 정한다. 학생은 1종 고정 */
-  createStudent(childId: string, name: string): Promise<Child>;
+  createStudent(childId: string, animal: StudentAnimal, name: string): Promise<Child>;
   /** A9 연습 수업이 끝났을 때 (처음 한 번만, POST /students/{id}/practice) */
   markPracticeDone(childId: string): Promise<Child>;
   /** B8 "저장": 닉네임은 1~8자, 빈 칸으로 저장할 수 없다. */
@@ -99,8 +102,6 @@ export type ApiClient = {
   getQuizzesForChild(childId: string): Promise<Quiz[]>;
   /** 시험 시작. 쪽지시험은 ~10초, 기본 문제는 빠름 (POST /quizzes/{id}/start) */
   startQuiz(quizId: string): Promise<Quiz>;
-  /** C5/기본 문제: 아이의 O/X 채점. 쪽지시험은 409 (POST /quiz-items/{id}/mark) */
-  markQuizItem(itemId: string, mark: "O" | "X"): Promise<QuizResult>;
   /** 힌트 요청. step: 1=판서 다시 보기, 2=개념 설명 (POST /quiz-items/{id}/hints) */
   requestHint(itemId: string, step: 1 | 2): Promise<Hint & { hintsLeft: number }>;
   /** 다시 설명 저장 (POST /quiz-items/{id}/re-explain) */

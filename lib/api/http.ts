@@ -9,7 +9,6 @@ import {
   hintSchema,
   lessonPublicSchema,
   quizItemSchema,
-  quizResultSchema,
   quizSchema,
   sessionSchema,
   unitMapSchema,
@@ -17,6 +16,7 @@ import {
   unitSummarySchema,
   weekPlanSchema,
 } from "@/lib/api/contract";
+import { getOpeningSeenAt, markOpeningSeen } from "@/lib/api/device";
 import { toUtteranceBody } from "@/lib/api/utteranceBody";
 import { z } from "zod";
 
@@ -100,10 +100,6 @@ export const httpApi: ApiClient = {
     return request(`/quizzes/${encodeURIComponent(quizId)}/start`, quizSchema, jsonInit("POST", {}));
   },
 
-  markQuizItem(itemId, mark) {
-    return request(`/quiz-items/${encodeURIComponent(itemId)}/mark`, quizResultSchema, jsonInit("POST", { mark }));
-  },
-
   requestHint(itemId, step) {
     return request(
       `/quiz-items/${encodeURIComponent(itemId)}/hints`,
@@ -172,6 +168,14 @@ export const httpApi: ApiClient = {
     await request(`/api/guardians/logout`, { parse: () => undefined }, jsonInit("POST", {}));
   },
 
+  async getOpeningSeenAt() {
+    return getOpeningSeenAt();
+  },
+
+  async markOpeningSeen() {
+    markOpeningSeen();
+  },
+
   async isLoggedIn() {
     const result = await request(`/api/guardians/me`, z.object({ loggedIn: z.boolean() }));
     return result.loggedIn;
@@ -232,8 +236,8 @@ export const httpApi: ApiClient = {
     return request(`/api/children/${encodeURIComponent(childId)}/welcomed`, childSchema, jsonInit("POST", {}));
   },
 
-  createStudent(childId, name) {
-    return request(`/api/children/${encodeURIComponent(childId)}/student`, childSchema, jsonInit("POST", { name }));
+  createStudent(childId, animal, name) {
+    return request(`/students/${encodeURIComponent(childId)}/pet`, childSchema, jsonInit("POST", { animal, name }));
   },
 
   markPracticeDone(childId) {

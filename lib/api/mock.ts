@@ -7,7 +7,6 @@ import {
   homeTaskSchema,
   lessonPublicSchema,
   quizItemSchema,
-  quizResultSchema,
   quizSchema,
   hintSchema,
   sessionSchema,
@@ -17,6 +16,7 @@ import {
   weekPlanSchema,
 } from "@/lib/api/contract";
 import tutorialLesson from "@/content/lessons/tutorial.json";
+import { getOpeningSeenAt, markOpeningSeen } from "@/lib/api/device";
 import { mockLessons, mockUnitSummaries } from "@/lib/api/mock/fixtures";
 import {
   mockAddUtterance,
@@ -78,7 +78,6 @@ import {
   mockDevSkipDays,
   mockEditQuizBoard,
   mockFinishQuiz,
-  mockMarkQuizItem,
   mockPostponeQuiz,
   mockReExplainQuizItem,
   mockRequestHint,
@@ -156,6 +155,14 @@ export const mockApi: ApiClient = {
     await delay(mockLogout());
   },
 
+  async getOpeningSeenAt() {
+    return delay(getOpeningSeenAt());
+  },
+
+  async markOpeningSeen() {
+    await delay(markOpeningSeen());
+  },
+
   async isLoggedIn() {
     return delay(mockCurrentGuardianId() !== null);
   },
@@ -208,8 +215,8 @@ export const mockApi: ApiClient = {
     return childSchema.parse(child);
   },
 
-  async createStudent(childId, name) {
-    const child = await delay(mockCreateStudent(childId, name));
+  async createStudent(childId, animal, name) {
+    const child = await delay(mockCreateStudent(childId, animal, name));
     return childSchema.parse(child);
   },
 
@@ -284,11 +291,6 @@ export const mockApi: ApiClient = {
   async startQuiz(quizId) {
     const quiz = await delay(mockStartQuiz(quizId));
     return quizSchema.parse(quiz);
-  },
-
-  async markQuizItem(itemId, mark) {
-    const { result } = await delay(mockMarkQuizItem(itemId, mark));
-    return quizResultSchema.parse(result);
   },
 
   async requestHint(itemId, step) {
