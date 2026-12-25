@@ -11,6 +11,8 @@ import { Sheet } from "@/components/ui/Sheet";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { SkyBackground } from "@/components/ui/SkyBackground";
+import { TeacherFace } from "@/components/world/TeacherFace";
+import { TEACHER_MODEL_URL } from "@/lib/teachers";
 
 type PendingAction = "addChild" | "parentScreen" | null;
 
@@ -74,12 +76,14 @@ export default function ProfilesPage() {
                 onClick={() => handlePick(child)}
                 className="flex w-[220px] flex-col items-center gap-2.5 rounded-[32px] border-2 border-wood-light bg-paper p-7 shadow-[0px_12px_26px_0px_#4a332642] transition hover:-translate-y-0.5"
               >
-                <Image
-                  src="/images/student-face.svg"
-                  alt=""
-                  width={120}
-                  height={120}
-                />
+                <div className="shrink-0 rounded-full border-[3px] border-wood-light bg-cream p-0.5">
+                  <TeacherFace
+                    url={TEACHER_MODEL_URL[child.teacher]}
+                    size={114}
+                    framing="bust"
+                    fallback={<Image src="/images/student-face.svg" alt="" width={114} height={114} />}
+                  />
+                </div>
                 <span className="font-display text-[28px] leading-none text-ink">
                   {child.nickname}
                 </span>

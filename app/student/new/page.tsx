@@ -45,7 +45,7 @@ export default function StudentNewPage() {
       }
       // 이미 고른 아이는 다시 고르지 못한다.
       if (child.student) {
-        router.replace(child.practiceDoneAt ? "/home" : "/tutorial");
+        router.replace("/home");
         return;
       }
       setChildId(id);
@@ -55,9 +55,11 @@ export default function StudentNewPage() {
     };
   }, [router]);
 
-  const line = entering ? studentNewLines.enter : studentNewLines.intro;
-  const typed = useTypedLength(line, line);
-  const shown = Array.from(line).slice(0, typed).join("");
+  const line = entering ? studentNewLines.enter : animal ? studentNewLines.picked : studentNewLines.intro;
+  // 문장이 끝나면 다음 문장은 새 줄에서 시작한다.
+  const text = line.replace(/([.!?])\s+/g, "$1\n");
+  const typed = useTypedLength(line, text);
+  const shown = Array.from(text).slice(0, typed).join("");
 
   function pick(next: StudentAnimal) {
     setAnimal(next);
@@ -85,14 +87,16 @@ export default function StudentNewPage() {
       return;
     }
     setEntering(true);
-    window.setTimeout(() => router.push("/tutorial"), 2200);
+    // 튜토리얼 끝에서 첫 수업으로 가려던 아이는 숲으로, 아니면 홈으로 간다.
+    const next = new URLSearchParams(window.location.search).get("next") === "forest" ? "/forest" : "/home";
+    window.setTimeout(() => router.push(next), 2200);
   }
 
   if (!childId) return null;
 
   return (
     <Stage className="bg-meadow">
-      <StageBackdrop />
+      <StageBackdrop variant="flowers" />
       {/* 3D를 켜지 못하면 같은 일을 하는 버튼만 남는다 */}
       <div className="absolute inset-0">
         <StudentCast chosen={animal} onStatus={setWorld} />
@@ -108,14 +112,14 @@ export default function StudentNewPage() {
           className={`${CHIP_BASE} ${
             animal === a ? "border-wood-dark bg-leaf-dark text-paper" : "border-wood-light bg-paper text-ink hover:brightness-95"
           }`}
-          style={{ left: CAST_SLOTS[i].x, top: world === "failed" ? 300 : 392 }}
+          style={{ left: CAST_SLOTS[i].x, top: world === "failed" ? 300 : 470 }}
         >
           {STUDENT_ANIMAL_INFO[a].label}
         </button>
       ))}
 
       {animal ? (
-        <div className="absolute top-[598px] left-1/2 flex -translate-x-1/2 items-center gap-3">
+        <div className="absolute top-[540px] left-1/2 flex -translate-x-1/2 items-center gap-3">
           <label htmlFor="student-name" className="text-lg font-display text-ink">
             {copy.studentNew.nameLabel}
           </label>
@@ -139,7 +143,7 @@ export default function StudentNewPage() {
         </div>
       ) : null}
       {problem ? (
-        <p role="alert" className="absolute top-[668px] left-1/2 -translate-x-1/2 rounded-full bg-paper px-4 py-1 text-base text-ink">
+        <p role="alert" className="absolute top-[606px] left-1/2 -translate-x-1/2 rounded-full bg-paper px-4 py-1 text-base text-ink">
           {problem}
         </p>
       ) : null}
@@ -152,7 +156,7 @@ export default function StudentNewPage() {
         <span className="absolute -top-4 left-4 rounded-full bg-wood-dark px-3 py-0.5 text-lg font-display text-paper">
           {copy.tutorial.owlTag}
         </span>
-        <p className="text-lg leading-snug text-ink" aria-live="polite">
+        <p className="min-h-[78px] text-lg leading-snug whitespace-pre-line text-ink" aria-live="polite">
           {shown}
         </p>
       </div>

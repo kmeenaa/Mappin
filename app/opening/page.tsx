@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { openingScenes } from "@/content/guide";
 import { Button } from "@/components/ui/Button";
@@ -26,38 +25,17 @@ const BEATS: Beat[] = [
   { scene: 6, line: 0 },
   { scene: 6, line: 1 },
 ];
-const FIRST_OF_SCENE_6 = BEATS.findIndex((b) => b.scene === 6);
 const LAST = BEATS.length - 1;
 
 // A0. 오프닝 /opening: 가입 전에 마을 이야기를 보여주고 "선생님 되기"로 가입(A2)으로 이끈다.
 export default function OpeningPage() {
   const router = useRouter();
-  const [beat, setBeat] = useState<number | null>(null);
-
-  // 이미 본 기기에서 다시 오면 장면 6부터 보여준다.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const seenAt = await api.getOpeningSeenAt();
-      if (!cancelled) setBeat(seenAt ? FIRST_OF_SCENE_6 : 0);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // 마지막 장면(약속)까지 오면 본 것으로 이 기기에 기록한다. 서버로는 보내지 않는다.
-  const reachedEnd = beat !== null && BEATS[beat].scene === 6;
-  useEffect(() => {
-    if (reachedEnd) void api.markOpeningSeen();
-  }, [reachedEnd]);
-
-  if (beat === null) return <div className={`fixed inset-0 ${SCENE_SKY[1].className}`} />;
+  const [beat, setBeat] = useState(0);
 
   const current = BEATS[beat];
   const sky = SCENE_SKY[current.scene];
   const goSignup = () => router.push("/signup");
-  const next = () => setBeat((b) => Math.min((b ?? 0) + 1, LAST));
+  const next = () => setBeat((b) => Math.min(b + 1, LAST));
   const dialogue = current.scene === 1 ? null : openingScenes[current.scene][current.line];
   const tag = dialogue?.speaker === "guide" ? copy.opening.guideTag : dialogue?.speaker === "student" ? copy.opening.studentTag : undefined;
 
