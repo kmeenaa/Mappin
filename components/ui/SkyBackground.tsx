@@ -2,15 +2,20 @@ import Image from "next/image";
 
 type SkyBackgroundProps = {
   children: React.ReactNode;
-  /** "scene": 흐린 자연 풍경(기본). "flowers": 연두 바탕에 작은 꽃 무늬를 타일로 깐다(가입 화면) */
-  variant?: "scene" | "flowers";
+  /** "scene": 흐린 자연 풍경(지금은 쓰는 곳이 없다). "flowers": 연두 바탕에 작은 꽃 무늬를 타일로 깐다(가입 화면). "diamond": 노란 마름모 무늬 타일(기본) */
+  variant?: "scene" | "flowers" | "diamond";
 };
 
-export function SkyBackground({ children, variant = "scene" }: SkyBackgroundProps) {
+export function SkyBackground({ children, variant = "diamond" }: SkyBackgroundProps) {
   return (
     <div className="relative flex min-h-dvh w-full flex-col items-stretch bg-sky overflow-clip">
       <div className="pointer-events-none absolute inset-0" aria-hidden>
-        {variant === "flowers" ? (
+        {variant === "diamond" ? (
+          <div
+            className="absolute inset-0"
+            style={{ backgroundImage: "url(/images/bg-pattern.svg)", backgroundSize: "16px 16px", backgroundRepeat: "repeat" }}
+          />
+        ) : variant === "flowers" ? (
           // Figma 가입 배경(61:2871 flower_pattern) 한 장(1000px)을 줄여 이어 붙인다. 화면이 커져도 무늬 크기는 그대로다.
           <div
             className="absolute inset-0 bg-[#FFEBD7]"

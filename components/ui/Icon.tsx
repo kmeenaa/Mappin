@@ -18,6 +18,9 @@ export type IconName =
   | "trash"
   | "moon"
   | "mail"
+  | "drop"
+  | "undo"
+  | "redo"
   | "arrow-left"
   | "check";
 

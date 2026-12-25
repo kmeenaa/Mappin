@@ -1,0 +1,164 @@
+"use client";
+
+import { useState } from "react";
+import { api } from "@/lib/api";
+import { copy } from "@/content/copy";
+import {
+  STUDENT_ANIMALS,
+  STUDENT_ANIMAL_INFO,
+  type StudentAnimal,
+} from "@/content/students";
+import { TEACHER_LOOKS, type TeacherLook } from "@/lib/teachers";
+import { Button } from "@/components/ui/Button";
+
+const SKIPS = [-7, -1, 1, 7];
+const CHIP = "rounded-full border-2 px-3 py-1 text-sm";
+
+// 테스트 전용 개발자 모드: 선생님 모습, 학생 동물, 날짜를 바로 바꾼다. 개발 서버(npm run dev)에서만 보인다.
+export function DevPanel({
+  childId,
+  teacher,
+  animal,
+}: {
+  childId: string;
+  teacher: TeacherLook;
+  animal: StudentAnimal | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (process.env.NODE_ENV !== "development") return null;
+
+  async function apply(task: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    await task();
+    window.location.reload();
+  }
+
+  return (
+    <div className="absolute top-4 left-[150px] z-40">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="rounded-full border-2 border-dashed border-ink-soft bg-paper px-4 py-2 text-[15px] text-ink-soft shadow-[0px_4px_10px_0px_#4a332626] hover:brightness-95"
+      >
+        {copy.dev.button}
+      </button>
+      {open ? (
+        <section className="mt-2 flex w-[330px] flex-col gap-3 rounded-[20px] border-2 border-wood-light bg-paper p-4 shadow-[0px_10px_24px_0px_#4a332638]">
+          <h2 className="font-display text-lg text-ink">{copy.dev.title}</h2>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm text-ink-soft">{copy.dev.teacher}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {TEACHER_LOOKS.map((look, i) => (
+                <button
+                  key={look}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={teacher === look}
+                  onClick={() =>
+                    void apply(() =>
+                      api.devSetCharacters(childId, { teacher: look }),
+                    )
+                  }
+                  className={`${CHIP} ${teacher === look ? "border-wood-dark bg-leaf-dark text-paper" : "border-wood-light bg-paper text-ink"}`}
+                >
+                  {copy.childProfile.teacherOption(i + 1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm text-ink-soft">{copy.dev.student}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {STUDENT_ANIMALS.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={animal === a}
+                  onClick={() =>
+                    void apply(() =>
+                      api.devSetCharacters(childId, { studentAnimal: a }),
+                    )
+                  }
+                  className={`${CHIP} ${animal === a ? "border-wood-dark bg-leaf-dark text-paper" : "border-wood-light bg-paper text-ink"}`}
+                >
+                  {STUDENT_ANIMAL_INFO[a].label}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={animal === null}
+                onClick={() =>
+                  void apply(() =>
+                    api.devSetCharacters(childId, { studentAnimal: null }),
+                  )
+                }
+                className={`${CHIP} ${animal === null ? "border-wood-dark bg-leaf-dark text-paper" : "border-wood-light bg-paper text-ink"}`}
+              >
+                {copy.dev.studentNone}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm text-ink-soft">
+              {copy.dev.days}{" "}
+              <span className="text-xs">({copy.dev.daysNote})</span>
+            </p>
+            <div className="flex gap-1.5">
+              {SKIPS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void apply(() => api.devSkipDays(d))}
+                  className={`${CHIP} border-wood-light bg-paper text-ink`}
+                >
+                  {d > 0 ? `+${d}일` : `${d}일`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm text-ink-soft">
+              {copy.dev.reset}{" "}
+              <span className="text-xs">({copy.dev.resetNote})</span>
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (busy) return;
+                setBusy(true);
+                void api.devReset().then(() => {
+                  window.history.replaceState(null, "", "/");
+                  window.location.reload();
+                });
+              }}
+              className="self-start rounded-full border-2 border-wood-dark bg-paper px-3 py-1 text-sm text-ink hover:brightness-95"
+            >
+              {copy.dev.reset}
+            </button>
+          </div>
+
+          <div className="flex justify-end">
+            <Button
+              variant="soft"
+              className="h-10 px-4 text-base"
+              onClick={() => setOpen(false)}
+            >
+              {copy.dev.close}
+            </Button>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
