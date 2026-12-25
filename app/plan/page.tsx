@@ -14,7 +14,13 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
-import type { Bloom, LessonPublic, Quiz, Session, WeekPlan } from "@/lib/types";
+import type {
+  TreeStage,
+  LessonPublic,
+  Quiz,
+  Session,
+  WeekPlan,
+} from "@/lib/types";
 import { datesForWeek, weekdayLabel } from "@/lib/rules/weekDates";
 import {
   lessonOrder,
@@ -66,7 +72,7 @@ export default function PlanPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [weekPlan, setWeekPlan] = useState<WeekPlan | null>(null);
-  const [blooms, setBlooms] = useState<Record<string, Bloom>>({});
+  const [blooms, setBlooms] = useState<Record<string, TreeStage>>({});
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,9 +102,9 @@ export default function PlanPage() {
     const maps = await Promise.all(
       units.filter((u) => u.ready).map((u) => api.getUnitMap(id, u.id)),
     );
-    const bloomByLesson: Record<string, Bloom> = {};
+    const bloomByLesson: Record<string, TreeStage> = {};
     maps.forEach((map) =>
-      map.nodes.forEach((node) => (bloomByLesson[node.lessonId] = node.bloom)),
+      map.nodes.forEach((node) => (bloomByLesson[node.lessonId] = node.tree)),
     );
     setLessons(lessonList);
     setSessions(sessionList);
@@ -327,7 +333,7 @@ export default function PlanPage() {
     .map((lesson) => ({ lesson, order: lessonOrder(lesson.title) ?? 0 }))
     .sort((a, b) => a.order - b.order)
     .map(({ lesson }) => {
-      const bloom: Bloom = blooms[lesson.id] ?? "none";
+      const bloom: TreeStage = blooms[lesson.id] ?? "none";
       const lessonQuizzes = quizzes
         .filter((q) => q.lessonId === lesson.id && q.kind === "quiz")
         .sort((a, b) => a.roundNo - b.roundNo);
@@ -354,7 +360,7 @@ export default function PlanPage() {
       const passedText =
         passed && next ? `${copy.plan.roundPassed(passed.roundNo)}, ` : "";
       const bloomText =
-        bloom === "none" ? "" : `${copy.plan.bloomLabels[bloom]} · `;
+        bloom === "none" ? "" : `${copy.plan.treeLabels[bloom]} · `;
       return {
         id: lesson.id,
         title: lessonShortTitle(lesson.title),
@@ -374,7 +380,7 @@ export default function PlanPage() {
 
   return (
     <Stage>
-      <StageBackdrop />
+      <StageBackdrop variant="flowers" />
       <BackPill label={copy.plan.back} onClick={() => router.push("/home")} />
       <TitlePill>{editing ? copy.plan.editTitle : copy.plan.title}</TitlePill>
       {editing ? (
@@ -389,14 +395,27 @@ export default function PlanPage() {
           {weekRangeLabel(weekDates)}
         </h2>
         {editing ? (
-          <p className="absolute top-[30px] left-[300px] text-[15px] text-ink-soft">
-            {copy.plan.dragHint}
-          </p>
+          <>
+            <p className="absolute top-[30px] left-[300px] text-[15px] text-ink-soft">
+              {copy.plan.dragHint}
+            </p>
+            <div className="absolute top-3 right-6">
+              <Button
+                className="h-[59px] whitespace-nowrap"
+                onClick={() => {
+                  setSelected(null);
+                  setEditing(false);
+                }}
+              >
+                {copy.plan.done}
+              </Button>
+            </div>
+          </>
         ) : (
-          <div className="absolute top-3 left-[816px]">
+          <div className="absolute top-3 left-[780px]">
             <Button
               variant="secondary"
-              className="h-[59px]"
+              className="h-[59px] whitespace-nowrap"
               onClick={() => setEditing(true)}
             >
               <Icon name="calendar" className="mr-2" />
@@ -414,7 +433,7 @@ export default function PlanPage() {
           return (
             <div key={date}>
               <p
-                className={`absolute top-16 text-base ${isToday ? "text-leaf-dark" : "text-ink"}`}
+                className={`absolute top-[84px] text-base ${isToday ? "text-leaf-dark" : "text-ink"}`}
                 style={{ left: 24 + i * 132 }}
               >
                 {label}
@@ -425,7 +444,7 @@ export default function PlanPage() {
                 onClick={() => {
                   if (droppable && selected) void place(selected, date);
                 }}
-                className={`absolute top-24 flex h-[140px] w-[124px] flex-col gap-2 overflow-y-auto rounded-[14px] p-2 ${dayBoxClass(date, entries.length > 0)} ${
+                className={`absolute top-[116px] flex h-[190px] w-[124px] flex-col gap-2 overflow-y-auto rounded-[14px] p-2 ${dayBoxClass(date, entries.length > 0)} ${
                   droppable && selected
                     ? "cursor-pointer ring-2 ring-leaf/60"
                     : ""
@@ -453,7 +472,7 @@ export default function PlanPage() {
                           <span className="w-fit rounded-full bg-paper px-3 py-1 text-[11px] text-ink-soft">
                             {copy.plan.auto}
                           </span>
-                          <p className="w-[92px] text-sm text-ink">
+                          <p className="w-[92px] font-display text-[14px] leading-snug text-ink">
                             {copy.plan.quizChip(
                               lessonLabel(entry.quiz.lessonId),
                               entry.quiz.roundNo,
@@ -476,7 +495,9 @@ export default function PlanPage() {
                         key={`m${idx}`}
                         className={`flex w-full items-start justify-between gap-1 rounded-[10px] p-2 ${isLesson ? "bg-meadow" : "bg-cream"}`}
                       >
-                        <p className="w-[92px] text-sm text-ink">{text}</p>
+                        <p className="w-[92px] font-display text-[14px] leading-snug text-ink">
+                          {text}
+                        </p>
                         {editing ? (
                           <button
                             type="button"
@@ -502,22 +523,14 @@ export default function PlanPage() {
 
         {editing ? (
           <>
-            <div className="absolute top-[256px] left-6 h-[326px] w-[928px] rounded-2xl bg-cream">
-              <p className="absolute top-8 left-5 text-base text-ink">
-                {copy.plan.tray.lessons}
-              </p>
-              <p className="absolute top-[192px] left-5 text-base text-ink">
-                {copy.plan.tray.overdue}
-              </p>
-              <p className="absolute top-[268px] left-5 text-base text-ink">
-                {copy.plan.tray.rest}
-              </p>
-              <div className="absolute top-40 left-0 h-0.5 w-[928px] bg-wood-light" />
-              <div className="absolute top-[240px] left-0 h-0.5 w-[928px] bg-wood-light" />
-
-              <div className="absolute top-[22px] left-[150px] flex w-[750px] flex-wrap items-center gap-x-5 gap-y-3">
-                {lessonChips.map((chip) => {
-                  return (
+            {/* 가르칠 차시, 밀린 쪽지시험, 쉬는 날: 이름표 칸과 칩 칸을 같은 격자로 맞춘다 */}
+            <div className="absolute top-[326px] left-6 flex w-[928px] flex-col divide-y-2 divide-wood-light overflow-hidden rounded-2xl bg-cream">
+              <div className="flex min-h-[118px] items-center gap-6 px-5 py-3">
+                <p className="w-[110px] shrink-0 text-base text-ink">
+                  {copy.plan.tray.lessons}
+                </p>
+                <div className="flex flex-1 flex-wrap items-center gap-x-5 gap-y-2.5">
+                  {lessonChips.map((chip) => (
                     <button
                       key={chip.key}
                       type="button"
@@ -526,79 +539,72 @@ export default function PlanPage() {
                     >
                       {chip.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
 
-              <div className="absolute top-[178px] left-[150px] flex items-center gap-3">
-                {overdueChips.map((chip) => (
+              <div className="flex min-h-[70px] items-center gap-6 px-5 py-2">
+                <p className="w-[110px] shrink-0 text-base text-ink">
+                  {copy.plan.tray.overdue}
+                </p>
+                <div className="flex flex-1 flex-wrap items-center gap-3">
+                  {overdueChips.map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onPointerDown={(e) => startDrag(e, chip)}
+                      className={`${CHIP_BASE} ${chip.className} ${selected?.key === chip.key ? "ring-4 ring-leaf-dark/50" : ""}`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex min-h-[70px] items-center gap-6 px-5 py-2">
+                <p className="w-[110px] shrink-0 text-base text-ink">
+                  {copy.plan.tray.rest}
+                </p>
+                <div className="flex flex-1 items-center gap-5">
                   <button
-                    key={chip.key}
                     type="button"
-                    onPointerDown={(e) => startDrag(e, chip)}
-                    className={`${CHIP_BASE} ${chip.className} ${selected?.key === chip.key ? "ring-4 ring-leaf-dark/50" : ""}`}
+                    onPointerDown={(e) => startDrag(e, restChip)}
+                    className={`${CHIP_BASE} ${restChip.className} ${selected?.key === "rest" ? "ring-4 ring-leaf-dark/50" : ""}`}
                   >
-                    {chip.label}
+                    {restChip.label}
                   </button>
-                ))}
-              </div>
-
-              <div className="absolute top-[256px] left-[150px] flex items-center gap-5">
-                <button
-                  type="button"
-                  onPointerDown={(e) => startDrag(e, restChip)}
-                  className={`${CHIP_BASE} ${restChip.className} ${selected?.key === "rest" ? "ring-4 ring-leaf-dark/50" : ""}`}
-                >
-                  {restChip.label}
-                </button>
-                <span className="text-sm whitespace-nowrap text-ink-soft">
-                  {copy.plan.restNeedsParent}
-                </span>
-                <Button
-                  variant="secondary"
-                  disabled={!hasPendingRest}
-                  onClick={() => setNotice(copy.plan.askedParent)}
-                >
-                  <Icon name="mail" className="mr-2" />
-                  {copy.plan.askParent}
-                </Button>
+                  <span className="text-sm whitespace-nowrap text-ink-soft">
+                    {copy.plan.restNeedsParent}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={!hasPendingRest}
+                    onClick={() => setNotice(copy.plan.askedParent)}
+                  >
+                    <Icon name="mail" className="mr-2" />
+                    {copy.plan.askParent}
+                  </Button>
+                </div>
               </div>
             </div>
 
-            <p className="absolute top-[610px] left-6 text-sm text-ink-soft">
-              {copy.plan.autoNote}
-            </p>
-            {selected ? (
-              <p
-                role="status"
-                className="absolute top-[586px] left-6 text-sm text-leaf-dark"
-              >
-                {copy.plan.selectedChip(selected.label)}
-              </p>
-            ) : null}
-            {error || notice ? (
+            {error || notice || selected ? (
               <p
                 role={error ? "alert" : "status"}
-                className={`absolute top-[630px] left-6 text-sm ${error ? "text-coral-dark" : "text-leaf-dark"}`}
+                className={`absolute top-[598px] left-6 text-sm ${error ? "text-coral-dark" : "text-leaf-dark"}`}
               >
-                {error ?? notice}
+                {error ??
+                  notice ??
+                  (selected ? copy.plan.selectedChip(selected.label) : "")}
               </p>
             ) : null}
-            <div className="absolute top-[596px] left-[769px]">
-              <Button
-                className="h-[55px]"
-                onClick={() => {
-                  setSelected(null);
-                  setEditing(false);
-                }}
-              >
-                {copy.plan.done}
-              </Button>
-            </div>
+            <p className="absolute bottom-6 left-6 text-sm text-ink-soft">
+              {copy.plan.autoNote}
+            </p>
           </>
         ) : (
           <>
-            <div className="absolute top-[262px] left-6 flex w-[452px] flex-col gap-2.5 overflow-hidden rounded-2xl bg-cream p-5">
+            <div className="absolute top-[326px] left-6 flex h-[310px] w-[280px] flex-col gap-2.5 overflow-y-auto rounded-2xl bg-cream p-5">
               <h3 className="font-display text-xl text-ink">
                 {copy.plan.todoTitle}
               </h3>
@@ -620,36 +626,35 @@ export default function PlanPage() {
                 </div>
               ))}
             </div>
-            <div className="absolute top-[262px] left-[500px] flex max-h-[330px] w-[452px] flex-col gap-2.5 overflow-y-auto rounded-2xl bg-cream p-5">
+            {/* 차시별 상태: 나무 그림을 크게 보이고 이름과 설명을 아래에 둔다 */}
+            <div className="absolute top-[326px] left-[318px] flex h-[310px] w-[634px] flex-col gap-3 overflow-y-auto rounded-2xl bg-cream p-5">
               <h3 className="font-display text-xl text-ink">
                 {copy.plan.statusTitle}
               </h3>
-              {statusRows.map((row) => (
-                <div key={row.id} className="flex items-center gap-2.5">
-                  <Image
-                    src={`/images/map/bloom-${row.bloom}.svg`}
-                    alt=""
-                    width={24}
-                    height={24}
-                    className="shrink-0"
-                  />
-                  <div className="flex flex-col">
-                    <p className="text-base text-ink">{row.title}</p>
+              <div className="grid grid-cols-3 gap-3">
+                {statusRows.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex flex-col items-center gap-0.5 rounded-[14px] bg-paper px-2 py-2.5 text-center"
+                  >
+                    <Image
+                      src={`/images/map/tree-${row.bloom}.svg`}
+                      alt=""
+                      width={48}
+                      height={48}
+                      className="shrink-0"
+                    />
+                    <p className="font-display text-base text-ink">
+                      {row.title}
+                    </p>
                     <p className="text-[13px] text-ink-soft">{row.sub}</p>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </>
         )}
       </section>
-
-      {editing ? (
-        <div className="absolute top-[668px] left-[930px] z-10 flex flex-col items-center gap-1">
-          <Image src="/images/guide-sun.svg" alt="" width={64} height={64} />
-          <span className="text-[13px] text-wood-dark">{copy.plan.guide}</span>
-        </div>
-      ) : null}
 
       {drag?.moved
         ? createPortal(

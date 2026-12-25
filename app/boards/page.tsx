@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
-import type { Bloom, LessonPublic, Quiz, Session } from "@/lib/types";
+import type { TreeStage, LessonPublic, Quiz, Session } from "@/lib/types";
 import { isBoardLocked } from "@/lib/rules/boardAccess";
 import { lessonShortTitle } from "@/lib/rules/planView";
 import { Stage } from "@/components/ui/Stage";
@@ -41,7 +41,7 @@ export default function BoardsPage() {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [lessons, setLessons] = useState<LessonPublic[]>([]);
-  const [blooms, setBlooms] = useState<Record<string, Bloom>>({});
+  const [blooms, setBlooms] = useState<Record<string, TreeStage>>({});
   const [page, setPage] = useState(0);
 
   useEffect(() => {
@@ -60,8 +60,8 @@ export default function BoardsPage() {
       ]);
       const maps = await Promise.all(units.filter((u) => u.ready).map((u) => api.getUnitMap(id, u.id)));
       if (cancelled) return;
-      const bloomByLesson: Record<string, Bloom> = {};
-      maps.forEach((map) => map.nodes.forEach((node) => (bloomByLesson[node.lessonId] = node.bloom)));
+      const bloomByLesson: Record<string, TreeStage> = {};
+      maps.forEach((map) => map.nodes.forEach((node) => (bloomByLesson[node.lessonId] = node.tree)));
       setSessions(sessionList.filter((s) => s.finishedAt !== null));
       setQuizzes(quizList);
       setLessons(lessonList);
@@ -81,7 +81,7 @@ export default function BoardsPage() {
 
   return (
     <Stage>
-      <StageBackdrop />
+      <StageBackdrop variant="flowers" />
       <BackPill label={copy.boards.back} onClick={() => router.push("/home")} />
       <TitlePill>{copy.boards.title}</TitlePill>
 
@@ -130,7 +130,7 @@ export default function BoardsPage() {
               <div className="flex items-center gap-2">
                 <p className="font-display text-lg text-ink">{title}</p>
                 <span className={`rounded-full px-2.5 py-[3px] text-[11px] text-ink ${locked ? "bg-sun" : bloom === "none" ? "bg-meadow" : "bg-chalk-pink"}`}>
-                  {locked ? copy.boards.lockedChip : copy.boards.bloomChip[bloom]}
+                  {locked ? copy.boards.lockedChip : copy.boards.treeChip[bloom]}
                 </span>
               </div>
               <p className="text-xs text-ink-soft">{copy.boards.lastEdited(editedLabel(session.finishedAt))}</p>

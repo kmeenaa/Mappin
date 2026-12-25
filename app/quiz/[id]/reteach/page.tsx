@@ -127,6 +127,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   const isRound1 = quiz.roundNo === 1;
   const isForgotten = !isRound1 && isWrong;
   const usedRetries = item?.result ? MAX_RE_EXPLAINS - item.result.reExplainsLeft : 0;
+  const reExplainedCorrect = item?.result?.state === "correct" && chatMessages.length > 0;
   const hintsLeft = item ? Math.max(item.hintSteps - item.hints.length, 0) : 0;
 
   const messages: ChatMessage[] = [
@@ -207,7 +208,18 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
             {canReExplain ? (
               <div className="flex w-full flex-col items-start gap-2.5 rounded-[14px] bg-cream p-4">
                 {isForgotten ? (
-                  <p className="text-base text-coral-dark">{copy.quiz.forgottenNotice}</p>
+                  <>
+                    <p className="text-base text-coral-dark">{copy.quiz.forgottenNotice}</p>
+                    {/* 2, 3회차에도 판서는 고칠 수 있다. 힌트는 1회차에서만 준다 */}
+                    <Button
+                      variant="secondary"
+                      className="h-[59px]"
+                      onClick={() => router.push(`/session/${quiz.sessionId}/board`)}
+                    >
+                      <Icon name="crayon" className="mr-2" />
+                      {copy.quiz.editBoard}
+                    </Button>
+                  </>
                 ) : (
                   <>
                     <p className="text-base text-ink">{copy.quiz.reteach.guide}</p>
@@ -250,11 +262,20 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
         {canReExplain ? <MicInput wordHints={wordHints} voiceAllowed={voiceAllowed} onConfirmed={handleConfirmed} /> : null}
       </ReviewPanel>
 
-      <div className="absolute right-8 bottom-8">
+      <div className="absolute right-8 bottom-8 flex items-center gap-3">
         {canReExplain ? (
           <Button onClick={() => router.push(`/quiz/${quizId}/solve?item=${itemIdParam}`)}>{copy.quiz.retrySolve}</Button>
         ) : (
-          <Button onClick={handleContinue}>{copy.quiz.next}</Button>
+          <>
+            {/* 다시 설명해서 맞았다면, 가르친 판서도 고칠 수 있게 판서로 돌아가는 길을 연다 */}
+            {reExplainedCorrect ? (
+              <Button variant="secondary" onClick={() => router.push(`/session/${quiz.sessionId}/board`)}>
+                <Icon name="crayon" className="mr-2" />
+                {copy.quiz.editBoard}
+              </Button>
+            ) : null}
+            <Button onClick={handleContinue}>{copy.quiz.next}</Button>
+          </>
         )}
       </div>
     </QuizShell>

@@ -1,53 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
-import type { Child, HomeTask, UnitSummary } from "@/lib/types";
+import type { Child, HomeTask, Letter, TreeStage, UnitSummary, Village } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
+import { DevPanel } from "@/components/home/DevPanel";
+import { Logo } from "@/components/ui/Logo";
+import { LoadingCover } from "@/components/ui/LoadingCover";
 import { Stage } from "@/components/ui/Stage";
+import { GardenPrompt } from "@/components/home/GardenPrompt";
+import { LetterEnvelope } from "@/components/home/LetterEnvelope";
+import { LetterPaper } from "@/components/home/LetterPaper";
+import { gardenLines } from "@/content/guide";
 import { HomeWorld, type WorldStatus } from "@/components/world/HomeWorld";
-
-type Point = { x: number; y: number };
-type ZoneLayout = {
-  hot: { x: number; y: number; w: number; h: number };
-  chip: Point;
-  stand: Point;
-};
-
-// 과학 섬 그림 위의 구역 자리 (Figma B0). 단원 이름은 데이터에서 오고, 여기에는 자리만 둔다.
-const ZONE_LAYOUT: Record<number, ZoneLayout> = {
-  1: {
-    hot: { x: 106, y: 528, w: 168, h: 112 },
-    chip: { x: 120.5, y: 646 },
-    stand: { x: 142, y: 530 },
-  },
-  2: {
-    hot: { x: 386, y: 538, w: 168, h: 112 },
-    chip: { x: 406, y: 656 },
-    stand: { x: 422, y: 540 },
-  },
-  3: {
-    hot: { x: 486, y: 368, w: 168, h: 112 },
-    chip: { x: 500.5, y: 486 },
-    stand: { x: 522, y: 370 },
-  },
-  4: {
-    hot: { x: 294, y: 200, w: 192, h: 122 },
-    chip: { x: 307.5, y: 316 },
-    stand: { x: 480, y: 236 },
-  },
-};
-const DEFAULT_STAND: Point = { x: 480, y: 236 };
-
-const SUBJECTS = ["science", "social", "math", "history"] as const;
-const LOCKED_ISLANDS = [
-  { subject: "social", x: 837.5, y: 250 },
-  { subject: "math", x: 887.5, y: 412 },
-] as const;
+import {
+  HOME_BOARD,
+  HOME_PLANTER,
+} from "@/components/world/villageHomeLayout";
 
 function taskLabel(task: HomeTask): string {
   const labels = copy.homeB0.taskCard;
@@ -112,30 +85,43 @@ function chipTone(kind: HomeTask["kind"]): string {
   return "bg-paper";
 }
 
-function standFor(unit: UnitSummary | undefined): Point {
-  return (unit && ZONE_LAYOUT[unit.order]?.stand) ?? DEFAULT_STAND;
+
+// B0. 홈 (docs/screens.md B0). 학교 앞 마을.
+// 확대할 물건의 가운데(도화지 좌표)와 배율. 그 물건이 도화지 가운데에 오게 옮긴다.
+const ZOOMS = {
+  garden: { cx: 430, cy: 490, scale: 2.2 },
+  board: { cx: 872, cy: 356, scale: 2.8 },
+} as const;
+function zoomTransform(zoom: "garden" | "board" | null): string {
+  if (!zoom) return "none";
+  const { cx, cy, scale } = ZOOMS[zoom];
+  return `translate(${512 - cx * scale}px, ${384 - cy * scale}px) scale(${scale})`;
 }
 
-// B0. 홈 (docs/screens.md B0).
 export default function HomePage() {
   const router = useRouter();
   const [child, setChild] = useState<Child | null>(null);
   const [units, setUnits] = useState<UnitSummary[] | null>(null);
-  const [bloomCounts, setBloomCounts] = useState<
-    Record<string, { bloomed: number; total: number }>
-  >({});
+  const [village, setVillage] = useState<Village | null>(null);
+  // 오늘 자란 나무 ("오늘 할 일 끝!" 카드에 보여 준다)
+  const [grownToday, setGrownToday] = useState<TreeStage[]>([]);
   const [tasks, setTasks] = useState<HomeTask[]>([]);
-  const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [world, setWorld] = useState<WorldStatus>("loading");
-  const [semester, setSemester] = useState<"5-1" | "5-2">("5-1");
-  const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 2200);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  // 화단 (B0, B2)
+  const [gardenPrompt, setGardenPrompt] = useState<"ask" | "bloom" | null>(null);
+  const [watering, setWatering] = useState(false);
+  const [gardenBubble, setGardenBubble] = useState(false);
+  const [teacherAct, setTeacherAct] = useState<{ animation: string; nonce: number }>({ animation: "wave", nonce: 0 });
+  // 확대해서 보는 물건 (화단, 게시판)
+  const [zoom, setZoom] = useState<"garden" | "board" | null>(null);
+  // 편지 (B5): 읽지 않은 편지 봉투가 B2 뒤에 떨어진다. 열지 않고 나가면 다음 접속 때 다시 떨어진다.
+  const [unreadLetters, setUnreadLetters] = useState<Letter[]>([]);
+  const [openLetter, setOpenLetter] = useState<Letter | null>(null);
+  const [lettersLater, setLettersLater] = useState(false);
+  const [pinnedCount, setPinnedCount] = useState(0);
+  // 개발 중 효과가 두 번 돌아도 "오늘 처음 들어옴"을 한 번만 물어보도록 요청을 한 번만 보낸다.
+  const villageRequest = useRef<Promise<Village> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,37 +131,72 @@ export default function HomePage() {
         router.replace("/profiles");
         return;
       }
-      const [children, unitList] = await Promise.all([
-        api.getChildren(),
-        api.getUnits(),
-      ]);
+      const [children, unitList] = await Promise.all([api.getChildren(), api.getUnits()]);
       const found = children.find((c) => c.id === childId) ?? null;
       if (cancelled) return;
       setChild(found);
       setUnits(unitList);
       if (!found) return;
 
-      const task = await api.getHomeTask(found.id);
-      if (!cancelled) setTasks(task ? [task] : []);
+      villageRequest.current ??= api.getVillage(found.id);
+      const villageNow = await villageRequest.current;
+      if (!cancelled) {
+        setVillage(villageNow);
+        if (villageNow.garden.canWaterToday) setGardenPrompt("ask");
+        setPinnedCount(villageNow.pinnedLetterIds.length);
+      }
 
-      const counts: Record<string, { bloomed: number; total: number }> = {};
-      await Promise.all(
-        unitList
-          .filter((u) => u.ready)
-          .map(async (u) => {
-            const map = await api.getUnitMap(found.id, u.id);
-            counts[u.id] = {
-              bloomed: map.nodes.filter((n) => n.bloom !== "none").length,
-              total: map.nodes.length,
-            };
-          }),
-      );
-      if (!cancelled) setBloomCounts(counts);
+      const letters = await api.getLetters(found.id);
+      if (!cancelled) setUnreadLetters(letters.filter((l) => !l.readAt));
+
+      const homeTasks = await api.getHomeTasks(found.id);
+      if (!cancelled) setTasks(homeTasks);
+
+      const maps = await Promise.all(unitList.filter((u) => u.ready).map((u) => api.getUnitMap(found.id, u.id)));
+      if (!cancelled) setGrownToday(maps.flatMap((m) => m.nodes.filter((n) => n.grewToday).map((n) => n.tree)));
     })();
     return () => {
       cancelled = true;
     };
   }, [router]);
+
+  // 스페이스 키: 선생님이 점프한다
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      setTeacherAct((a) => ({ animation: "jump", nonce: a.nonce + 1 }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const closeGardenPrompt = useCallback(() => setGardenPrompt(null), []);
+
+  // B2: 물뿌리개를 누르면 약 2초 동안 물을 주고, 그동안 서버에도 알린다.
+  async function handleWater() {
+    if (!child || watering) return;
+    setWatering(true);
+    setTeacherAct((a) => ({ animation: "success", nonce: a.nonce + 1 }));
+    const [next] = await Promise.all([api.waterGarden(child.id), new Promise((resolve) => window.setTimeout(resolve, 2000))]);
+    setVillage((v) => (v ? { ...v, garden: next } : v));
+    setWatering(false);
+    if (next.current.stage === "bloom") {
+      setGardenPrompt("bloom");
+      window.setTimeout(() => setGardenPrompt(null), 2200);
+    } else {
+      setGardenPrompt(null);
+    }
+  }
+
+  function closeLetter() {
+    if (!openLetter) return;
+    const letter = openLetter;
+    setOpenLetter(null);
+    setUnreadLetters((list) => list.filter((l) => l.id !== letter.id));
+    setPinnedCount((n) => n + 1);
+    void api.markLetterRead(letter.id);
+  }
 
   async function handleStartLesson(lessonId: string) {
     if (!child || creating) return;
@@ -192,21 +213,34 @@ export default function HomePage() {
     }
     if (task.kind === "lesson") await handleStartLesson(task.lessonId);
     if (task.kind === "free") {
-      const open = units?.find((u) => u.ready);
-      if (open) router.push(`/units/${open.id}`);
+      if (!child?.student) {
+        router.push("/student/new");
+        return;
+      }
+      goForest();
     }
   }
 
-  if (!child || !units) return null;
+  // 화단은 확대해서 꽃이 핀 날을 보여 주고, 게시판은 확대한 뒤 받은 편지함(B5)으로 간다.
+  function zoomTo(target: "garden" | "board") {
+    setZoom(target);
+    if (target === "garden") setGardenBubble(true);
+    else window.setTimeout(() => router.push("/letters"), 750);
+  }
 
-  const semesterUnits = units.filter((u) => u.semester === semester);
-  const readyUnit = semesterUnits.find((u) => u.ready);
-  const selected = semesterUnits.find((u) => u.id === selectedUnit);
-  const teacherAt = standFor(selected ?? readyUnit);
-  const balloonAt = {
-    x: Math.min(Math.max(teacherAt.x + 100, 16), 1024 - 228),
-    y: Math.max(teacherAt.y - 140, 16),
-  };
+  function zoomOut() {
+    setZoom(null);
+    setGardenBubble(false);
+  }
+
+  // 숲(B1)으로.
+  function goForest() {
+    router.push("/forest");
+  }
+
+  if (!child || !units || !village) return null;
+
+  const garden = village.garden;
   const today = new Date().toLocaleDateString("ko-KR", {
     month: "long",
     day: "numeric",
@@ -214,225 +248,180 @@ export default function HomePage() {
   });
 
   return (
-    <Stage>
-      {/* 3D 섬이 준비되면 화면이 켜진다. 준비되는 동안에는 아무것도 보이지 않고 눌러지지도 않는다 */}
+    <Stage className="bg-[#6fb8e6]">
+      {/* 서비스 이름 */}
+      <span className="pointer-events-none absolute top-[14px] left-5 z-30">
+        <Logo name={copy.start.serviceName} size={34} />
+      </span>
+      <DevPanel childId={child.id} teacher={child.teacher} animal={child.student?.animal ?? null} />
+
+      {/* 마을: 화단이나 게시판을 누르면 그 물건이 가운데 오도록 확대한다 */}
+      <div
+        className="absolute inset-0 origin-top-left transition-transform duration-700 ease-in-out motion-reduce:transition-none"
+        style={{ transform: zoomTransform(zoom) }}
+      >
+      {/* 하늘, 구름, 뒤 숲 언덕, 마당, 숲으로 가는 길 */}
+      {/* 도화지 밖(화면 좌우, 위아래 여백)까지 하늘, 언덕, 마당이 이어져 모서리에서 끊기지 않는다 */}
+      <div aria-hidden className="absolute inset-0">
+        <div className="absolute" style={{ left: -3000, top: -3000, width: 7024, height: 3400, background: "linear-gradient(to bottom,#6fb8e6 3000px,#a9d9f3 3320px)" }} />
+        <div className="absolute" style={{ left: -3000, top: 320, width: 7024, height: 3480, perspective: 1400, perspectiveOrigin: "3512px 0px" }}>
+          {/* 땅을 뒤로 눕혀서 지평선 쪽 무늬는 작고 가까운 쪽은 크게 보이게 한다(원근) */}
+          <div
+            className="absolute inset-x-0 top-0 bg-[#a9d483]"
+            style={{ height: 1000, transformOrigin: "50% 0", transform: "rotateX(65deg)", backgroundImage: "url(/images/village/grass-tri.svg)", backgroundSize: "72px 72px" }}
+          />
+          <div className="absolute inset-x-0 bg-[#a9d483]" style={{ top: 1000, height: 2480 }} />
+        </div>
+        <Image src="/images/village/road.svg" alt="" width={420} height={300} className="absolute" style={{ left: 300, top: 420 }} />
+      </div>
+
+      {/* 3D 마을이 준비되면 화면이 켜진다. 준비되는 동안에는 아무것도 보이지 않고 눌러지지도 않는다 */}
       <div
         className={`absolute inset-0 transition-opacity duration-300 ${world === "loading" ? "pointer-events-none opacity-0" : "opacity-100"}`}
       >
-        {/* 과학 섬: 3D 장면. 3D를 쓸 수 없을 때만 그림과 선생님 그림을 대신 보여준다 */}
         <HomeWorld
           teacherLook={child.teacher}
-          teacherFeet={{ x: teacherAt.x + 48, y: teacherAt.y + 130 }}
+          villageStage={village.villageStage}
+          garden={{ stage: garden.current.stage, bloomedCount: garden.bloomed.length, watering }}
+          teacherAct={teacherAct}
+          controls={zoom === null && gardenPrompt === null && world === "ready"}
           onStatus={setWorld}
-          fallback={
-            <>
-              <Image
-                src="/images/map/island.svg"
-                alt=""
-                width={1024}
-                height={768}
-                priority
-                className="absolute inset-0"
-              />
-              <div
-                className="absolute h-[130px] w-24 transition-all duration-700 motion-reduce:transition-none"
-                style={{ left: teacherAt.x, top: teacherAt.y }}
-              >
-                <Image
-                  src="/images/map/teacher-big.svg"
-                  alt=""
-                  width={96}
-                  height={130}
-                />
-              </div>
-            </>
-          }
+          fallback={null}
         />
+      </div>
 
-        {/* 대단원 구역: 눌러서 선생님(나)를 걸어가게 하는 자리 */}
-        {semesterUnits.map((unit) => {
-          const layout = ZONE_LAYOUT[unit.order];
-          if (!layout) return null;
-          return (
-            <div key={unit.id}>
-              <button
-                type="button"
-                aria-label={unit.title}
-                disabled={!unit.ready}
-                onClick={() => setSelectedUnit(unit.id)}
-                className="absolute rounded-3xl disabled:cursor-default"
-                style={{
-                  left: layout.hot.x,
-                  top: layout.hot.y,
-                  width: layout.hot.w,
-                  height: layout.hot.h,
-                }}
-              />
-              <span
-                className={`pointer-events-none absolute rounded-full px-3 py-1 whitespace-pre ${
-                  unit.ready
-                    ? "bg-paper font-display text-[15px] text-ink shadow-[0px_4px_8px_0px_#4a33262e]"
-                    : "bg-cream text-xs text-ink-soft"
-                }`}
-                style={{ left: layout.chip.x, top: layout.chip.y }}
-              >
-                {unit.ready
-                  ? copy.homeB0.zoneChip(unit.order, unit.title)
-                  : copy.homeB0.zoneChipPreparing(unit.order, unit.title)}
-              </span>
-            </div>
-          );
-        })}
-
-        {/* 잠긴 과목 섬 */}
-        {LOCKED_ISLANDS.map((island) => (
+      {/* 게시판: 누르면 확대한 뒤 받은 편지함(B5) */}
+      <button
+        type="button"
+        aria-label={copy.homeB0.boardAria}
+        onClick={() => zoomTo("board")}
+        className="absolute"
+        style={{ left: HOME_BOARD.x, top: HOME_BOARD.y, width: HOME_BOARD.w, height: HOME_BOARD.h }}
+      >
+        {Array.from({ length: Math.min(pinnedCount, 2) }, (_, i) => (
           <span
-            key={island.subject}
-            className="pointer-events-none absolute inline-flex items-center gap-1 rounded-full bg-paper/85 px-3 py-1 text-[11px] whitespace-nowrap text-ink-soft"
-            style={{ left: island.x, top: island.y }}
-          >
-            <Icon name="lock" />
-            {copy.homeB0.lockedIsland(copy.homeB0.subjectTabs[island.subject])}
-          </span>
+            key={i}
+            className="absolute h-[34px] w-[26px] rounded-[3px] bg-paper shadow-[0px_1px_2px_0px_#4a332644]"
+            style={{ left: 26 + i * 34, top: 52 - i * 2, transform: `rotate(${i === 0 ? 6 : -5}deg)` }}
+          />
         ))}
+      </button>
 
-        {/* 거점 말풍선 */}
-        {selected ? (
-          <div
-            className="absolute flex flex-col items-center gap-2 rounded-[20px] border-2 border-wood-light bg-paper px-4 py-2.5"
-            style={{ left: balloonAt.x, top: balloonAt.y }}
+      {/* 화단: 누르면 꽃이 핀 날짜를 작은 말풍선으로 보여 준다 */}
+      <button
+        type="button"
+        aria-label={copy.homeB0.garden.aria}
+        onClick={() => zoomTo("garden")}
+        className="absolute"
+        style={{
+          left: HOME_PLANTER.at.x - HOME_PLANTER.width / 2,
+          top: HOME_PLANTER.at.y - HOME_PLANTER.height,
+          width: HOME_PLANTER.width,
+          height: HOME_PLANTER.height,
+        }}
+      />
+      </div>
+
+      {/* 3D 마을을 불러오는 동안은 화면 전체를 덮어 준비 과정이 보이지 않게 한다. 마을이 켜지면 걷힌다 */}
+      {world === "loading" ? <LoadingCover message={copy.homeB0.loading} /> : null}
+
+      {/* 확대 중에는 아무 데나 누르거나 "마을로"를 눌러 되돌아온다 */}
+      {zoom === "garden" ? (
+        <>
+          <button type="button" aria-label={copy.homeB0.zoomBack} onClick={zoomOut} className="absolute inset-0 z-10 cursor-zoom-out" />
+          <button
+            type="button"
+            onClick={zoomOut}
+            className="absolute top-5 left-1/2 z-20 -translate-x-1/2 rounded-full border-2 border-wood-light bg-paper px-5 py-2 font-display text-lg text-wood-dark shadow-[0px_4px_10px_0px_#4a332626] hover:brightness-95"
           >
-            <p className="font-display text-[22px] whitespace-nowrap text-ink">
-              {selected.title}
-            </p>
-            {bloomCounts[selected.id] ? (
-              <span className="rounded-full bg-meadow px-3 py-[3px] text-[13px] whitespace-nowrap text-ink">
-                {copy.homeB0.bloomedLessons(
-                  bloomCounts[selected.id].bloomed,
-                  bloomCounts[selected.id].total,
-                )}
-              </span>
-            ) : null}
-            <Button
-              className="h-[55px]"
-              onClick={() => router.push(`/units/${selected.id}`)}
-            >
-              {copy.homeB0.enterUnit}
-            </Button>
-          </div>
-        ) : null}
+            {copy.homeB0.zoomBack}
+          </button>
+        </>
+      ) : null}
 
-        {/* 과목 탭 */}
-        <div className="absolute top-5 left-6 flex gap-2">
-          {SUBJECTS.map((s) =>
-            s === "science" ? (
-              <span
-                key={s}
-                aria-current="page"
-                className="flex h-[38px] items-center rounded-xl bg-leaf-dark px-[18px] font-display text-[17px] text-paper"
-              >
-                {copy.homeB0.subjectTabs[s]}
-              </span>
-            ) : (
-              <button
-                key={s}
-                type="button"
-                onClick={() =>
-                  setNotice(copy.homeB0.subjectPreparing(copy.homeB0.subjectTabs[s]))
-                }
-                className="flex h-[38px] items-center gap-1.5 rounded-xl bg-paper px-[18px] text-[17px] whitespace-pre text-ink-soft"
-              >
-                <Icon name="lock" />
-                {copy.homeB0.lockedTab(copy.homeB0.subjectTabs[s])}
-              </button>
-            ),
-          )}
-        </div>
+      {gardenBubble ? (
+        <span
+          className="absolute z-20 -translate-x-1/2 rounded-2xl border-2 border-wood-light bg-paper px-3 py-1.5 text-[13px] whitespace-nowrap text-ink shadow-[0px_3px_6px_0px_#4a332626]"
+          style={{ left: 512, top: 210 }}
+        >
+          {garden.bloomed.length > 0
+            ? copy.homeB0.garden.bloomedOn(garden.bloomed.map((b) => b.bloomedOn.slice(5).replace("-", "월 ") + "일"))
+            : copy.homeB0.garden.growing}
+        </span>
+      ) : null}
 
-        {/* 학기 토글 */}
-        <div className="absolute top-[72px] left-6 flex overflow-clip rounded-xl bg-paper">
-          {(["5-1", "5-2"] as const).map((value, i) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={semester === value}
-              onClick={() => {
-                setSemester(value);
-                setSelectedUnit(null);
-              }}
-              className={`flex h-[27px] items-center rounded-[10px] px-[18px] text-[15px] ${
-                semester === value ? "bg-sun text-ink" : "text-ink-soft"
-              }`}
-            >
-              {i === 0 ? copy.homeB0.semesterToggle.first : copy.homeB0.semesterToggle.second}
-            </button>
-          ))}
-        </div>
-
-        {/* 오른쪽 위 버튼 */}
-        <div className="absolute top-5 left-[684px] flex items-center gap-2.5">
-          <Button
-            variant="secondary"
-            className="h-[59px]"
-            onClick={() => router.push("/plan")}
-          >
+      {/* 학습계획표, 마이페이지, 그 아래 숲으로 */}
+      <div className="absolute top-5 right-5 flex flex-col items-end gap-2.5">
+        <div className="flex gap-2.5">
+          <Button variant="secondary" className="h-[59px]" onClick={() => router.push("/plan")}>
             <Icon name="calendar" className="mr-2" />
             {copy.homeB0.plan}
           </Button>
-          <Button
-            variant="secondary"
-            className="h-[59px]"
-            onClick={() => router.push("/mypage")}
-          >
+          <Button variant="secondary" className="h-[59px]" onClick={() => router.push("/mypage")}>
             <Icon name="smile" className="mr-2" />
             {copy.homeB0.mypage}
           </Button>
         </div>
+        <Button variant="secondary" className="h-[59px]" onClick={goForest}>
+          {copy.homeB0.toForest}
+        </Button>
+      </div>
 
-        {/* 오늘 할 일 */}
-        <section className="absolute right-5 bottom-5 flex w-[284px] flex-col gap-2.5 rounded-[20px] border-2 border-wood-light bg-paper p-[18px]">
-          <div className="flex items-center gap-2 whitespace-nowrap">
-            <h2 className="font-display text-2xl text-ink">
-              {copy.homeB0.todayTitle}
-            </h2>
-            <span className="text-[13px] text-ink-soft">{today}</span>
-          </div>
-          {tasks.map((task, i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between gap-2 rounded-[14px] bg-cream p-2.5"
-            >
-              <div className="flex min-w-0 flex-col items-start gap-1">
-                {copy.homeB0.taskChip[task.kind] ? (
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs text-ink ${chipTone(task.kind)}`}
-                  >
-                    {copy.homeB0.taskChip[task.kind]}
-                  </span>
-                ) : null}
-                <p className="font-display text-[17px] text-ink">
-                  {taskSubtitle(task) ?? taskLabel(task)}
-                </p>
-              </div>
-              {task.kind !== "finished" ? (
-                <Button onClick={() => handleTaskClick(task)}>
-                  {copy.homeB0.start}
-                </Button>
+      {/* 오늘 할 일 */}
+      <section className="absolute right-5 bottom-5 flex w-max min-w-[284px] max-w-[470px] flex-col gap-2.5 rounded-[20px] border-2 border-wood-light bg-paper p-[18px] shadow-[0px_8px_24px_0px_#4a33262e]">
+        <div className="flex items-center gap-2 whitespace-nowrap">
+          <h2 className="font-display text-2xl text-ink">{copy.homeB0.todayTitle}</h2>
+          <span className="text-[13px] text-ink-soft">{today}</span>
+        </div>
+        {tasks.map((task, i) => (
+          <div key={i} className="flex items-center justify-between gap-2 rounded-[14px] bg-cream p-2.5">
+            <div className="flex min-w-0 flex-col items-start gap-1">
+              {copy.homeB0.taskChip[task.kind] ? (
+                <span className={`rounded-full px-3 py-1 text-xs text-ink ${chipTone(task.kind)}`}>
+                  {copy.homeB0.taskChip[task.kind]}
+                </span>
+              ) : null}
+              <p className="font-display text-[17px] text-ink">{taskSubtitle(task) ?? taskLabel(task)}</p>
+              {task.kind === "finished" && grownToday.length > 0 ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-ink-soft">{copy.homeB0.grownTodayTitle}</span>
+                  {grownToday.map((stage, n) => (
+                    <Image
+                      key={n}
+                      src={`/images/map/tree-${stage}.svg`}
+                      alt={copy.unitMap.treeLabels[stage]}
+                      width={28}
+                      height={28}
+                    />
+                  ))}
+                </div>
               ) : null}
             </div>
-          ))}
-        </section>
+            {task.kind !== "finished" ? (
+              <Button className="w-[72px] shrink-0 px-0 whitespace-nowrap" onClick={() => handleTaskClick(task)}>
+                {copy.homeB0.start}
+              </Button>
+            ) : null}
+          </div>
+        ))}
+      </section>
 
-        {/* 준비 중인 과목 안내 */}
-        {notice ? (
-          <p
-            role="status"
-            className="absolute top-[116px] left-6 rounded-full bg-ink px-4 py-2 text-[15px] text-paper shadow-[0px_4px_8px_0px_#4a33262e]"
-          >
-            {notice}
-          </p>
-        ) : null}
-      </div>
+      {/* B2. 화단 물 주기 */}
+      {gardenPrompt ? (
+        <GardenPrompt
+          line={gardenPrompt === "bloom" ? gardenLines.bloom : gardenLines.ask}
+          busy={watering}
+          canWater={gardenPrompt === "ask"}
+          onWater={() => void handleWater()}
+          onClose={closeGardenPrompt}
+        />
+      ) : null}
+
+      {/* B5. 편지: B2가 끝난 뒤에 봉투가 떨어진다 */}
+      {!gardenPrompt && !openLetter && !lettersLater && unreadLetters.length > 0 ? (
+        <LetterEnvelope onOpen={() => setOpenLetter(unreadLetters[0])} onLater={() => setLettersLater(true)} />
+      ) : null}
+      {openLetter ? <LetterPaper letter={openLetter} onClose={closeLetter} /> : null}
     </Stage>
   );
 }
