@@ -6,6 +6,8 @@ import {
   mockCreateChild,
   mockCreateConnectCode,
   mockCreateStudent,
+  mockDevSetCharacters,
+  mockUpdateStudentName,
   mockGetChild,
   mockMarkPracticeDone,
   mockMarkWelcomed,
@@ -84,6 +86,26 @@ describe("학생 고르기 (A10)", () => {
   });
 });
 
+describe("학생 이름 바꾸기 (B8)", () => {
+  const input = { nickname: "솔이", teacher: "boy" as const, voiceAllowed: true, friendsAllowed: false };
+
+  it("이름만 바뀌고 동물은 그대로다", () => {
+    const child = mockCreateChild("guardian-rename", input);
+    mockCreateStudent(child.id, "penguin", "뽀로");
+    const renamed = mockUpdateStudentName(child.id, " 하늘 ");
+    expect(renamed.student).toEqual({ animal: "penguin", name: "하늘" });
+  });
+
+  it("학생이 없거나 걸러지는 이름이면 바꾸지 않는다", () => {
+    const child = mockCreateChild("guardian-rename-2", input);
+    expect(() => mockUpdateStudentName(child.id, "하늘")).toThrow();
+    mockCreateStudent(child.id, "cat", "나비");
+    expect(() => mockUpdateStudentName(child.id, "")).toThrow();
+    expect(() => mockUpdateStudentName(child.id, "바보")).toThrow();
+    expect(mockGetChild(child.id).student?.name).toBe("나비");
+  });
+});
+
 describe("아이 비밀번호", () => {
   const input = { nickname: "콩이", teacher: "boy" as const, voiceAllowed: true, friendsAllowed: false };
 
@@ -147,5 +169,21 @@ describe("기기 연결 코드", () => {
     expect(mockConsumeConnectCode(code)).toBeNull();
     spy.mockRestore();
     expect(mockConsumeConnectCode("000000" === code ? "999999" : "000000")).toBeNull();
+  });
+});
+
+describe("mockDevSetCharacters (개발자 모드)", () => {
+  it("선생님 모습과 학생 동물을 바로 바꾸고, 학생 이름은 그대로 둔다", () => {
+    const child = mockCreateChild("guardian-1", { nickname: "별이", teacher: "boy", voiceAllowed: true, friendsAllowed: false });
+    mockCreateStudent(child.id, "bear", "별이");
+    const next = mockDevSetCharacters(child.id, { teacher: "girl2", studentAnimal: "cat" });
+    expect(next.teacher).toBe("girl2");
+    expect(next.student).toEqual({ animal: "cat", name: "별이" });
+  });
+
+  it("학생을 null로 두면 아직 고르지 않은 상태가 된다", () => {
+    const child = mockCreateChild("guardian-1", { nickname: "별이", teacher: "boy", voiceAllowed: true, friendsAllowed: false });
+    mockCreateStudent(child.id, "bear", "별이");
+    expect(mockDevSetCharacters(child.id, { studentAnimal: null }).student).toBeNull();
   });
 });

@@ -205,8 +205,8 @@ export type WeekPlan = {
   items: PlanItem[];
 };
 
-// 단원 지도 (B1). 빈 흙, 새싹, 봉오리, 반개화, 만개
-// B0 과학 섬의 대단원 구역. ready가 false면 "준비 중"
+// 단원 숲 (B1)
+// B0 숲속 마을의 대단원 구역. ready가 false면 "준비 중"
 export type UnitSummary = {
   id: string;
   order: number;
@@ -215,12 +215,15 @@ export type UnitSummary = {
   semester: "5-1" | "5-2";
 };
 
-export type Bloom = "none" | "sprout" | "bud" | "half" | "full";
+// 나무 단계: 빈 땅, 새싹(수업 완료), 묘목(1일 쪽지시험 통과), 자란 나무(7일), 열매 나무(30일)
+export type TreeStage = "none" | "sprout" | "sapling" | "grown" | "fruit";
 export type LessonNode = {
   lessonId: string;
   order: number;
   title: string;
-  bloom: Bloom;
+  tree: TreeStage;
+  /** 오늘 이 나무가 한 단계 자랐는지 (마무리 화면의 자라는 장면용) */
+  grewToday: boolean;
   nextQuizDate: string | null;
   /** 지금 볼 수 있는(예정일이 된) 쪽지시험. 없으면 null */
   dueQuizId: string | null;
@@ -229,9 +232,59 @@ export type UnitMap = {
   unitId: string;
   title: string;
   semester: "5-1" | "5-2";
-  flowerType: string;
+  treeType: string;
   practiceDone: boolean;
   nodes: LessonNode[];
+};
+
+// 숲 (B1): 과목 하나의 길에 학기 순서대로 이어진 단원들. 잠긴 단원은 nodes가 빈 배열
+export type ForestUnit = {
+  unitId: string;
+  order: number;
+  title: string;
+  semester: "5-1" | "5-2";
+  locked: boolean;
+  treeType: string;
+  nodes: LessonNode[];
+};
+export type Forest = {
+  subject: string;
+  /** 처음 보여 줄 학기 */
+  semester: "5-1" | "5-2";
+  practiceDone: boolean;
+  units: ForestUnit[];
+  /** 처음 스크롤할 차시: 오늘 수업이나 쪽지시험이 있는 차시, 없으면 가장 최근 차시 */
+  focusLessonId: string | null;
+};
+
+// 학교 앞 화단 (B0, B2). 물 준 횟수 1~7
+export type FlowerStage = "seed" | "sprout" | "leaf" | "bud" | "bloom";
+export type Garden = {
+  current: { waterCount: number; stage: FlowerStage };
+  /** 지금까지 핀 꽃과 핀 날짜 */
+  bloomed: { bloomedOn: string }[];
+  /** 오늘 처음 들어왔고 아직 물을 주지 않았다 */
+  canWaterToday: boolean;
+};
+
+// 떠난 친구의 편지 (B5). body에는 학생 이름이 이미 들어 있다.
+// B0 홈 마을 그림. 모든 과목을 함께 센다.
+export type Village = {
+  villageStage: 0 | 1 | 2 | 3;
+  fruitTrees: number;
+  litLanterns: number;
+  garden: Garden;
+  /** 게시판에 붙은 편지 */
+  pinnedLetterIds: string[];
+};
+
+export type Letter = {
+  id: string;
+  no: 1 | 2 | 3;
+  from: string;
+  body: string;
+  arrivedOn: string;
+  readAt: string | null;
 };
 
 export type FriendSeat = {

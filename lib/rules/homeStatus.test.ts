@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeHomeTask } from "@/lib/rules/homeStatus";
+import { computeHomeTask, computeHomeTasks } from "@/lib/rules/homeStatus";
 import type { LessonPublic, Quiz, Session, WeekPlan } from "@/lib/types";
 
 const plannedWeek: WeekPlan = { weekStart: "2026-01-05", plannedAt: "2026-01-05T00:00:00Z", items: [] };
@@ -92,5 +92,26 @@ describe("computeHomeTask (B0의 여덟 상황)", () => {
   it("7. 아무것도 없으면 free", () => {
     const task = computeHomeTask({ sessions: [], quizzes: [], lessons: [], weekPlan: plannedWeek });
     expect(task).toEqual({ kind: "free" });
+  });
+
+  it("할 일이 여럿이면 표의 순서대로 최대 2개만 돌려준다", () => {
+    const tasks = computeHomeTasks({
+      sessions: [],
+      quizzes: [],
+      lessons: [lesson],
+      weekPlan: null,
+      practiceDone: false,
+    });
+    expect(tasks.map((t) => t.kind)).toEqual(["practice", "plan"]);
+  });
+
+  it("계획이 없어도 오늘의 수업이 있으면 계획 카드와 함께 보여 준다", () => {
+    const tasks = computeHomeTasks({ sessions: [], quizzes: [], lessons: [lesson], weekPlan: null });
+    expect(tasks.map((t) => t.kind)).toEqual(["plan", "lesson"]);
+  });
+
+  it("할 일이 하나뿐이면 한 장만 돌려준다", () => {
+    const tasks = computeHomeTasks({ sessions: [], quizzes: [], lessons: [lesson], weekPlan: plannedWeek });
+    expect(tasks.map((t) => t.kind)).toEqual(["lesson"]);
   });
 });

@@ -12,6 +12,10 @@ import {
   quizSchema,
   sessionSchema,
   unitMapSchema,
+  forestSchema,
+  gardenSchema,
+  villageSchema,
+  letterSchema,
   tutorialLessonSchema,
   unitSummarySchema,
   weekPlanSchema,
@@ -60,6 +64,11 @@ export const httpApi: ApiClient = {
 
   getHomeTask(childId) {
     return request(`/students/${encodeURIComponent(childId)}/home`, homeTaskSchema);
+  },
+
+  async getHomeTasks(childId) {
+    // 서버는 아직 할 일을 한 가지만 준다. 최대 2개 규칙은 서버가 맞추면 여기서 배열로 받는다.
+    return [await request(`/students/${encodeURIComponent(childId)}/home`, homeTaskSchema)];
   },
 
   createSession(input) {
@@ -130,6 +139,14 @@ export const httpApi: ApiClient = {
 
   async saveFollowup(quizId, utterance) {
     await request(`/quizzes/${encodeURIComponent(quizId)}/followup`, { parse: () => undefined }, jsonInit("POST", toUtteranceBody(utterance)));
+  },
+
+  async devSetCharacters() {
+    throw new Error("개발 전용 기능은 가짜 API에서만 쓸 수 있어요");
+  },
+
+  async devReset() {
+    throw new Error("개발 전용 기능은 가짜 API에서만 쓸 수 있어요");
   },
 
   async devSkipDays(days) {
@@ -244,6 +261,10 @@ export const httpApi: ApiClient = {
     return request(`/students/${encodeURIComponent(childId)}/practice`, childSchema, jsonInit("POST", {}));
   },
 
+  updateStudentName(childId, name) {
+    return request(`/students/${encodeURIComponent(childId)}/pet`, childSchema, jsonInit("PATCH", { name }));
+  },
+
   updateNickname(childId, nickname) {
     return request(`/api/children/${encodeURIComponent(childId)}/nickname`, childSchema, jsonInit("PUT", { nickname }));
   },
@@ -265,6 +286,31 @@ export const httpApi: ApiClient = {
 
   getUnitMap(childId, unitId) {
     return request(`/units/${encodeURIComponent(unitId)}/map?childId=${encodeURIComponent(childId)}`, unitMapSchema);
+  },
+
+  getForest(childId, query = {}) {
+    const params = new URLSearchParams({ semester: query.semester ?? "5-1", subject: query.subject ?? "science" });
+    return request(`/students/${encodeURIComponent(childId)}/forest?${params}`, forestSchema);
+  },
+
+  getGarden(childId) {
+    return request(`/students/${encodeURIComponent(childId)}/garden`, gardenSchema);
+  },
+
+  getVillage(childId) {
+    return request(`/students/${encodeURIComponent(childId)}/village`, villageSchema);
+  },
+
+  waterGarden(childId) {
+    return request(`/students/${encodeURIComponent(childId)}/garden/water`, gardenSchema, jsonInit("POST", {}));
+  },
+
+  getLetters(childId) {
+    return request(`/students/${encodeURIComponent(childId)}/letters`, z.array(letterSchema));
+  },
+
+  async markLetterRead(letterId) {
+    await request(`/letters/${encodeURIComponent(letterId)}/read`, z.unknown(), jsonInit("POST", {}));
   },
 
   async getWeekPlan(childId) {

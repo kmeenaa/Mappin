@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { ApiClient } from "@/lib/api/client";
 import {
   boardSaveResultSchema,
@@ -11,6 +12,10 @@ import {
   hintSchema,
   sessionSchema,
   unitMapSchema,
+  forestSchema,
+  gardenSchema,
+  villageSchema,
+  letterSchema,
   tutorialLessonSchema,
   unitSummarySchema,
   weekPlanSchema,
@@ -49,6 +54,8 @@ import {
   mockCreateChild,
   mockCreateConnectCode,
   mockCreateStudent,
+  mockDevSetCharacters,
+  mockDevReset,
   mockDeleteChildrenForGuardian,
   mockGetChild,
   mockMarkPracticeDone,
@@ -56,10 +63,14 @@ import {
   mockSetChildPin,
   mockSetChildrenConsentFlags,
   mockUpdateNickname,
+  mockUpdateStudentName,
   mockVerifyChildPin,
 } from "@/lib/api/mock/children";
 import { mockRequestPhoneCode, mockVerifyPhoneCode } from "@/lib/api/mock/phoneVerify";
-import { mockGetUnitMap } from "@/lib/api/mock/unitMap";
+import { mockGetLetters, mockMarkLetterRead } from "@/lib/api/mock/letters";
+import { litLanternsFor, villageStageFor } from "@/lib/rules/village";
+import { mockBloomedDays, mockGetGarden, mockWaterGarden } from "@/lib/api/mock/garden";
+import { mockGetForest, mockGetUnitMap } from "@/lib/api/mock/unitMap";
 import {
   mockCreateWeekPlan,
   mockDeleteWeekPlansForChild,
@@ -67,7 +78,7 @@ import {
   mockSetPlanDay,
   mockSetRestApproval,
 } from "@/lib/api/mock/weekPlan";
-import { computeHomeTask } from "@/lib/rules/homeStatus";
+import { computeHomeTask, computeHomeTasks } from "@/lib/rules/homeStatus";
 import {
   mockCreateQuizzesForSession,
   mockDeleteQuizzesForChild,
@@ -106,6 +117,20 @@ export const mockApi: ApiClient = {
   async getUnits() {
     const units = await delay(mockUnitSummaries);
     return units.map((unit) => unitSummarySchema.parse(unit));
+  },
+
+  async getHomeTasks(childId) {
+    const child = mockGetChild(childId);
+    const [sessions, quizzes, lessons, weekPlan] = await Promise.all([
+      mockGetSessionsForChild(childId),
+      mockGetQuizzesForChild(childId),
+      mockLessons,
+      mockGetWeekPlan(childId),
+    ]);
+    const tasks = await delay(
+      computeHomeTasks({ sessions, quizzes, lessons, weekPlan, practiceDone: child.practiceDoneAt !== null }),
+    );
+    return tasks.map((task) => homeTaskSchema.parse(task));
   },
 
   async getHomeTask(childId) {
@@ -225,6 +250,11 @@ export const mockApi: ApiClient = {
     return childSchema.parse(child);
   },
 
+  async updateStudentName(childId, name) {
+    const child = await delay(mockUpdateStudentName(childId, name));
+    return childSchema.parse(child);
+  },
+
   async updateNickname(childId, nickname) {
     const child = await delay(mockUpdateNickname(childId, nickname));
     return childSchema.parse(child);
@@ -327,8 +357,80 @@ export const mockApi: ApiClient = {
     await delay(mockSaveFollowup(quizId, utterance));
   },
 
+  async devSetCharacters(childId, patch) {
+    const child = await delay(mockDevSetCharacters(childId, patch));
+    return childSchema.parse(child);
+  },
+
   async devSkipDays(days) {
     await delay(mockDevSkipDays(days));
+  },
+
+  async devReset() {
+    await delay(mockDevReset());
+  },
+
+  async getGarden(childId) {
+    return gardenSchema.parse(await delay(mockGetGarden(childId)));
+  },
+
+  async getVillage(childId) {
+    const child = mockGetChild(childId);
+    const [sessions, quizzes] = await Promise.all([mockGetSessionsForChild(childId), mockGetQuizzesForChild(childId)]);
+    const maps = mockUnitSummaries
+      .filter((u) => u.ready)
+      .map((u) => mockGetUnitMap(childId, u.id, { sessions, quizzes, practiceDone: child.practiceDoneAt !== null }));
+    const fruitTrees = maps.reduce((sum, m) => sum + m.nodes.filter((n) => n.tree === "fruit").length, 0);
+    // 게시판에는 읽은 편지가 붙는다. 읽지 않은 편지는 먼저 봉투로 떨어진다(B5).
+    const letters = await mockApi.getLetters(childId);
+    const village = {
+      villageStage: villageStageFor(fruitTrees),
+      fruitTrees,
+      litLanterns: litLanternsFor(maps.map((m) => m.nodes)),
+      garden: mockGetGarden(childId),
+      pinnedLetterIds: letters.filter((l) => l.readAt).map((l) => l.id),
+    };
+    return villageSchema.parse(await delay(village));
+  },
+
+  async waterGarden(childId) {
+    return gardenSchema.parse(await delay(mockWaterGarden(childId)));
+  },
+
+  async getLetters(childId) {
+    const child = mockGetChild(childId);
+    if (!child.student) return [];
+    const [sessions, quizzes] = await Promise.all([mockGetSessionsForChild(childId), mockGetQuizzesForChild(childId)]);
+    const maps = mockUnitSummaries
+      .filter((u) => u.ready)
+      .map((u) => mockGetUnitMap(childId, u.id, { sessions, quizzes, practiceDone: child.practiceDoneAt !== null }));
+    const letters = mockGetLetters(childId, {
+      studentName: child.student.name,
+      animal: child.student.animal,
+      firstBloomOn: [...mockBloomedDays(childId)].sort()[0] ?? null,
+      hasFruitTree: maps.some((m) => m.nodes.some((n) => n.tree === "fruit")),
+      unitAllFruit: maps.some((m) => m.nodes.length > 0 && m.nodes.every((n) => n.tree === "fruit")),
+    });
+    return z.array(letterSchema).parse(await delay(letters));
+  },
+
+  async markLetterRead(letterId) {
+    await delay(mockMarkLetterRead(letterId));
+  },
+
+  async getForest(childId, query = {}) {
+    const [sessions, quizzes] = await Promise.all([mockGetSessionsForChild(childId), mockGetQuizzesForChild(childId)]);
+    const child = mockGetChild(childId);
+    const forest = await delay(
+      mockGetForest(childId, {
+        sessions,
+        quizzes,
+        practiceDone: child.practiceDoneAt !== null,
+        subject: query.subject ?? "science",
+        semester: query.semester ?? "5-1",
+      }),
+    );
+    return forestSchema.parse(forest);
   },
 
   async getUnitMap(childId, unitId) {

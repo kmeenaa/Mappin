@@ -11,6 +11,10 @@ import type {
   Hint,
   Session,
   UnitMap,
+  Forest,
+  Garden,
+  Village,
+  Letter,
   UnitSummary,
   Utterance,
   TeacherLook,
@@ -36,9 +40,11 @@ export type ConsentStatus = Record<ConsentKey, { agreed: boolean; at: string }>;
 export type ApiClient = {
   getChildren(): Promise<Child[]>;
   getLessons(): Promise<LessonPublic[]>;
-  /** B0 과학 섬의 대단원 구역 목록 */
+  /** B0 숲속 마을의 대단원 구역 목록 */
   getUnits(): Promise<UnitSummary[]>;
   getHomeTask(childId: string): Promise<HomeTask>;
+  /** B0 오늘 할 일 카드(최대 2개) */
+  getHomeTasks(childId: string): Promise<HomeTask[]>;
 
   /** A2: 이미 가입한 이메일이면 로그인을 안내한다 */
   checkEmailAvailable(email: string): Promise<boolean>;
@@ -77,6 +83,8 @@ export type ApiClient = {
   markPracticeDone(childId: string): Promise<Child>;
   /** B8 "저장": 닉네임은 1~8자, 빈 칸으로 저장할 수 없다. */
   updateNickname(childId: string, nickname: string): Promise<Child>;
+  /** B8 내 학생 이름 바꾸기. 동물은 바꿀 수 없다 (제안 주소 PATCH /students/{id}/pet). */
+  updateStudentName(childId: string, name: string): Promise<Child>;
   /** B1, B2에서 그 아이의 지금까지 수업을 본다 */
   getSessionsForChild(childId: string): Promise<Session[]>;
   /** A7에서 아이를 고르면, 그 뒤 화면(A8~B2)이 "지금 아이"로 안다 */
@@ -118,9 +126,27 @@ export type ApiClient = {
   saveFollowup(quizId: string, utterance: Utterance): Promise<void>;
   /** T1 전용: 날짜를 건너뛴다 (8-2 "/dev/students/{id}/skip-days"). */
   devSkipDays(days: number): Promise<void>;
+  /** 개발 전용: 선생님 모습과 학생 동물을 바로 바꾼다(학생을 null로 두면 아직 안 고른 상태). 가짜 API에서만 동작한다. */
+  devSetCharacters(childId: string, patch: { teacher?: TeacherLook; studentAnimal?: StudentAnimal | null }): Promise<Child>;
 
-  /** B1 단원 지도: 차시별 꽃 단계를 본다 (제안 주소 GET /units/{id}/map). */
+  /** 개발 전용: 저장된 가짜 데이터를 모두 지워 처음부터 시작한다. 가짜 API에서만 동작한다. */
+  devReset(): Promise<void>;
+
+  /** B1 단원 숲: 차시별 나무 단계를 본다 (제안 주소 GET /units/{id}/map). */
   getUnitMap(childId: string, unitId: string): Promise<UnitMap>;
+  /** B1 숲: 과목 하나의 모든 학기 단원과 나무 */
+  getForest(childId: string, query?: { semester?: "5-1" | "5-2"; subject?: string }): Promise<Forest>;
+  /** B0 학교 앞 화단 (제안 주소 GET /students/{id}/garden). */
+  getGarden(childId: string): Promise<Garden>;
+  /** B0 홈 마을 (뒤 숲, 화단, 등불, 게시판). 들어오면 오늘을 온 날로 저장한다 */
+  getVillage(childId: string): Promise<Village>;
+  /** B2 화단 물 주기. 하루 한 번이고 두 번째는 그대로 돌려준다 (제안 주소 POST /students/{id}/garden/water). */
+  waterGarden(childId: string): Promise<Garden>;
+
+  /** B5 받은 편지(도착한 것만, 날짜순) (제안 주소 GET /students/{id}/letters). */
+  getLetters(childId: string): Promise<Letter[]>;
+  /** B5 편지지를 닫을 때 읽음을 저장한다 (제안 주소 POST /letters/{id}/read). */
+  markLetterRead(letterId: string): Promise<void>;
 
   /** B4 이번 주 계획. 이번 주 계획이 없으면 null (PRD 3-11). */
   getWeekPlan(childId: string): Promise<WeekPlan | null>;

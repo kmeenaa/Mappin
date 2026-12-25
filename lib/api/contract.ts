@@ -207,13 +207,14 @@ export const finishSessionResultSchema = z.object({
   quiz: quizSchema,
 });
 
-// 단원 지도 (B1).
-export const bloomSchema = z.enum(["none", "sprout", "bud", "half", "full"]);
+// 단원 숲 (B1).
+export const treeStageSchema = z.enum(["none", "sprout", "sapling", "grown", "fruit"]);
 export const lessonNodeSchema = z.object({
   lessonId: z.string(),
   order: z.number(),
   title: z.string(),
-  bloom: bloomSchema,
+  tree: treeStageSchema,
+  grewToday: z.boolean().default(false),
   nextQuizDate: z.string().nullable(),
   // 지금 볼 수 있는(예정일이 된) 쪽지시험. 없으면 null
   dueQuizId: z.string().nullable(),
@@ -222,9 +223,51 @@ export const unitMapSchema = z.object({
   unitId: z.string(),
   title: z.string(),
   semester: z.enum(["5-1", "5-2"]),
-  flowerType: z.string(),
+  treeType: z.string(),
   practiceDone: z.boolean(),
   nodes: z.array(lessonNodeSchema),
+});
+
+export const forestUnitSchema = z.object({
+  unitId: z.string(),
+  order: z.number(),
+  title: z.string(),
+  semester: z.enum(["5-1", "5-2"]),
+  locked: z.boolean(),
+  treeType: z.string(),
+  nodes: z.array(lessonNodeSchema),
+});
+export const forestSchema = z.object({
+  subject: z.string(),
+  semester: z.enum(["5-1", "5-2"]),
+  practiceDone: z.boolean(),
+  units: z.array(forestUnitSchema),
+  focusLessonId: z.string().nullable(),
+});
+
+// 학교 앞 화단 (B0, B2).
+export const gardenSchema = z.object({
+  current: z.object({ waterCount: z.number(), stage: z.enum(["seed", "sprout", "leaf", "bud", "bloom"]) }),
+  bloomed: z.array(z.object({ bloomedOn: z.string() })),
+  canWaterToday: z.boolean(),
+});
+
+// 떠난 친구의 편지 (B5).
+export const villageSchema = z.object({
+  villageStage: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+  fruitTrees: z.number().int().min(0),
+  litLanterns: z.number().int().min(0),
+  garden: gardenSchema,
+  pinnedLetterIds: z.array(z.string()),
+});
+
+export const letterSchema = z.object({
+  id: z.string(),
+  no: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  from: z.string(),
+  body: z.string(),
+  arrivedOn: z.string(),
+  readAt: z.string().nullable(),
 });
 
 export const planItemSchema = z.discriminatedUnion("kind", [

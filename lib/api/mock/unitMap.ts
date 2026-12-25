@@ -1,18 +1,54 @@
-import type { Bloom, LessonNode, Quiz, Session, UnitMap } from "@/lib/types";
-import { mockLessons, mockUnits } from "@/lib/api/mock/fixtures";
-import { mockToday } from "@/lib/api/mock/clock";
+import type { Forest, ForestUnit, LessonNode, Quiz, Session, TreeStage, UnitMap } from "@/lib/types";
+import { treeStageFor } from "@/lib/rules/treeStage";
+import { mockLessons, mockUnits, mockUnitSummaries } from "@/lib/api/mock/fixtures";
+import { mockToday, toIsoDate } from "@/lib/api/mock/clock";
 
-// B1 단원 지도: 차시마다 꽃이 자란다. 프로토타입 범위는 꽃 단계 계산 규칙이 아직 정해지지 않아
-// 수업/쪽지시험 진행 상태만으로 단순하게 어림한다 (구현 순서 6에서 실제 규칙으로 다시 다듬는다).
-function bloomForLesson(lessonId: string, sessions: Session[], quizzes: Quiz[]): Bloom {
+// B1 단원 숲: 차시마다 나무 한 그루가 자란다. 단계 규칙은 lib/rules/treeStage.ts.
+// 새로고침해도 두 번 자라지 않도록 단계는 저장된 수업과 쪽지시험에서 매번 계산한다.
+function treeForLesson(lessonId: string, sessions: Session[], quizzes: Quiz[]): TreeStage {
   const session = sessions.find((s) => s.lessonId === lessonId);
-  const lessonQuizzes = quizzes.filter((q) => q.lessonId === lessonId);
-  const passedCount = lessonQuizzes.filter((q) => q.status === "done").length;
-  if (passedCount >= 3) return "full";
-  if (passedCount >= 1) return "half";
-  if (session?.finishedAt) return "bud";
-  if (session) return "sprout";
-  return "none";
+  const passedRounds = quizzes
+    .filter((q) => q.lessonId === lessonId && q.kind === "quiz" && q.status === "done")
+    .map((q) => q.roundNo);
+  return treeStageFor({ lessonFinished: Boolean(session?.finishedAt), passedRounds });
+}
+
+// 오늘 수업을 마쳐서 새싹이 돋았는가. (쪽지시험 통과 날짜는 아직 저장하지 않아 새싹만 본다)
+function sproutedToday(lessonId: string, sessions: Session[]): boolean {
+  const finishedAt = sessions.find((s) => s.lessonId === lessonId)?.finishedAt;
+  return finishedAt ? toIsoDate(new Date(finishedAt)) === mockToday() : false;
+}
+
+// B1 숲: 과목 하나의 길. 열린 단원은 나무를 계산하고, 잠긴 단원은 빈 땅으로 둔다.
+export function mockGetForest(
+  childId: string,
+  input: { sessions: Session[]; quizzes: Quiz[]; practiceDone: boolean; subject: string; semester: "5-1" | "5-2" },
+): Forest {
+  // 지금은 과학만 있다. 다른 과목은 단원이 없다.
+  const summaries = input.subject === "science" ? mockUnitSummaries : [];
+  const units: ForestUnit[] = [...summaries]
+    .sort((a, b) => a.semester.localeCompare(b.semester) || a.order - b.order)
+    .map((u) => {
+      const nodes = u.ready ? mockGetUnitMap(childId, u.id, input).nodes : [];
+      return { unitId: u.id, order: u.order, title: u.title, semester: u.semester, locked: !u.ready, treeType: "forest", nodes };
+    });
+  return {
+    subject: input.subject,
+    semester: input.semester,
+    practiceDone: input.practiceDone,
+    units,
+    focusLessonId: focusLessonFor(units.flatMap((u) => u.nodes)),
+  };
+}
+
+// 처음 스크롤할 차시: 오늘 쪽지시험이 있는 차시, 없으면 아직 안 한 첫 차시, 모두 했으면 마지막 차시.
+export function focusLessonFor(nodes: LessonNode[]): string | null {
+  const today = mockToday();
+  const quizToday = nodes.find((n) => n.dueQuizId !== null || n.nextQuizDate === today);
+  if (quizToday) return quizToday.lessonId;
+  const next = nodes.find((n) => n.tree === "none");
+  if (next) return next.lessonId;
+  return nodes[nodes.length - 1]?.lessonId ?? null;
 }
 
 export function mockGetUnitMap(
@@ -35,7 +71,8 @@ export function mockGetUnitMap(
       lessonId: lesson.id,
       order: index + 1,
       title: lesson.title,
-      bloom: bloomForLesson(lesson.id, input.sessions, input.quizzes),
+      tree: treeForLesson(lesson.id, input.sessions, input.quizzes),
+      grewToday: sproutedToday(lesson.id, input.sessions),
       nextQuizDate: nextQuiz?.dueDate ?? null,
       dueQuizId: dueQuiz?.id ?? null,
     };
@@ -44,7 +81,7 @@ export function mockGetUnitMap(
     unitId: unit?.id ?? unitId,
     title: unit?.title ?? "",
     semester: "5-1",
-    flowerType: "tulip",
+    treeType: "forest",
     practiceDone: input.practiceDone,
     nodes,
   };
