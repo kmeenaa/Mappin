@@ -3,7 +3,6 @@ import { mockCreateSession } from "@/lib/api/mock/sessions";
 import { mockCreateQuizzesForSession } from "@/lib/api/mock/quizzes";
 import {
   mockFinishQuiz,
-  mockMarkQuizItem,
   mockReExplainQuizItem,
   mockStartQuiz,
 } from "@/lib/api/mock/quizFlow";
@@ -28,32 +27,35 @@ function reExplainUtterance(): Utterance {
 }
 
 describe("기본 문제 흐름 (C5, kind=basic)", () => {
-  it("기본 문제 3문항: 채점 전 result는 null, 아이가 O/X로 채점", () => {
+  it("기본 문제 3문항: 시작할 때 시스템이 채점한 result가 있다", () => {
     const { basicQuiz } = setup();
     const quiz = mockStartQuiz(basicQuiz.id);
     expect(quiz.items).toHaveLength(3);
     expect(quiz.status).toBe("in_progress");
 
     for (const item of quiz.items) {
-      expect(item.result).toBeNull();
+      expect(item.result).not.toBeNull();
+      expect(item.result).not.toHaveProperty("mark");
+      expect(item.result).not.toHaveProperty("markCorrect");
     }
-
-    const { result } = mockMarkQuizItem(quiz.items[0].itemId, "O");
-    expect(result.mark).toBe("O");
-    expect(result.state).toBeDefined();
   });
 
-  it("기본 문제를 모두 채점해야 끝낼 수 있다", () => {
+  it("기본 문제도 언제든 끝낼 수 있다", () => {
     const { basicQuiz } = setup();
     const quiz = mockStartQuiz(basicQuiz.id);
-
-    expect(() => mockFinishQuiz(quiz.id)).toThrow(/채점하지 않은/);
-
-    for (const item of quiz.items) {
-      mockMarkQuizItem(item.itemId, "O");
-    }
     const finished = mockFinishQuiz(quiz.id);
     expect(finished.status).toBe("done");
+  });
+
+  it("틀린 기본 문제를 다시 설명하면 새 풀이도 바로 채점된다", () => {
+    const { basicQuiz } = setup();
+    const quiz = mockStartQuiz(basicQuiz.id);
+    const wrongItem = quiz.items.find((i) => i.result && !i.result.aiCorrect)!;
+    expect(wrongItem).toBeDefined();
+
+    const { item: updated } = mockReExplainQuizItem(wrongItem.itemId, reExplainUtterance());
+    expect(updated.attemptNo).toBe(1);
+    expect(updated.result).not.toBeNull();
   });
 });
 

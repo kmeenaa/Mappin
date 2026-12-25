@@ -12,43 +12,6 @@ export function mockStartQuiz(quizId: string): Quiz {
   return mockSaveQuiz({ ...quiz, status: "in_progress" });
 }
 
-// C5/기본 문제: 아이가 O/X로 채점 (POST /quiz-items/{id}/mark). 쪽지시험은 거부.
-export function mockMarkQuizItem(itemId: string, mark: "O" | "X"): { result: QuizResult; quiz: Quiz } {
-  const { quiz, itemIndex } = findItemInAllQuizzes(itemId);
-  if (quiz.kind === "quiz") throw new Error("쪽지시험은 이미 채점되어 있어요. 아이가 채점하는 건 기본 문제뿐입니다.");
-
-  const item = quiz.items[itemIndex];
-  const bank = getQuizItemBank(quiz.lessonId);
-  const content = bank[itemIndex % bank.length];
-  const aiCorrect = item.aiAnswer === content.correctAnswer;
-
-  const script = getScriptForRound(quiz.roundNo as 0 | 1 | 2 | 3);
-  const s = script[itemIndex % script.length];
-
-  const result: QuizResult = {
-    attemptNo: item.attemptNo,
-    mark,
-    aiCorrect,
-    markCorrect: (mark === "O") === aiCorrect,
-    state: s.state,
-    evidence: [{ kind: "relation", source: "speech", text: "선생님이 그렇게 알려 줬어요" }],
-    aiLine: null,
-    canReExplain: !aiCorrect,
-    reExplainsLeft: 2,
-    correctAnswer: aiCorrect ? content.correctAnswer : null,
-    answerReason: null,
-  };
-
-  const updatedItem: QuizItem = {
-    ...item,
-    result,
-    canHint: !aiCorrect,
-  };
-  const items = quiz.items.map((it, i) => (i === itemIndex ? updatedItem : it));
-  const updatedQuiz = mockSaveQuiz({ ...quiz, items });
-  return { result, quiz: updatedQuiz };
-}
-
 // 힌트 요청 (POST /quiz-items/{id}/hints). step: 1=판서 다시 보기, 2=개념 설명.
 export function mockRequestHint(itemId: string, step: 1 | 2): { hint: Hint & { hintsLeft: number }; quiz: Quiz } {
   const { quiz, itemIndex } = findItemInAllQuizzes(itemId);
@@ -81,7 +44,6 @@ export function mockReExplainQuizItem(itemId: string, _utterance: Utterance): { 
   const { quiz, itemIndex } = findItemInAllQuizzes(itemId);
   const item = quiz.items[itemIndex];
 
-  if (quiz.kind === "basic" && !item.result) throw new Error("먼저 AI 학생의 답을 채점해 주세요.");
   if (!item.result?.canReExplain) throw new Error("다시 설명할 수 없는 문항이에요.");
 
   const nextAttempt = item.attemptNo + 1;
@@ -94,26 +56,18 @@ export function mockReExplainQuizItem(itemId: string, _utterance: Utterance): { 
   const correct = isCorrectAtTry(s, tryNo);
   const newAiAnswer = correct ? content.correctAnswer : (content.correctAnswer === "1" ? "2" : "1");
 
-  let newResult: QuizResult | null;
-  if (quiz.kind === "quiz") {
-    // 쪽지시험: 새 풀이도 바로 채점
-    newResult = {
-      attemptNo: nextAttempt,
-      mark: null,
-      aiCorrect: correct,
-      markCorrect: null,
-      state: correct ? "correct" : s.state,
-      evidence: [{ kind: "relation", source: "speech", text: "다시 생각해 봤어요" }],
-      aiLine: null,
-      canReExplain: !correct && nextAttempt < 2,
-      reExplainsLeft: Math.max(0, 2 - nextAttempt),
-      correctAnswer: correct ? content.correctAnswer : null,
-      answerReason: null,
-    };
-  } else {
-    // 기본 문제: 새 풀이의 result는 null → 다시 채점
-    newResult = null;
-  }
+  // 다시 설명하면 새 풀이도 바로 채점된다(기본 문제도 쪽지시험과 같음).
+  const newResult: QuizResult = {
+    attemptNo: nextAttempt,
+    aiCorrect: correct,
+    state: correct ? "correct" : s.state,
+    evidence: [{ kind: "relation", source: "speech", text: "다시 생각해 봤어요" }],
+    aiLine: null,
+    canReExplain: !correct && nextAttempt < 2,
+    reExplainsLeft: Math.max(0, 2 - nextAttempt),
+    correctAnswer: correct ? content.correctAnswer : null,
+    answerReason: null,
+  };
 
   const updatedItem: QuizItem = {
     ...item,
@@ -138,18 +92,10 @@ export function mockEditQuizBoard(_quizId: string, _board: Board): BoardSaveResu
   };
 }
 
-// D5: 시험 끝. 기본 문제: 모든 문항을 채점해야 끝남. 쪽지시험: 언제든.
+// D5: 시험 끝. 기본 문제도 쪽지시험처럼 언제든 끝낼 수 있다(문항은 시작할 때 이미 채점됨).
 export function mockFinishQuiz(quizId: string): Quiz & { nextQuiz?: Quiz } {
   const quiz = mockGetQuiz(quizId);
   if (quiz.status === "done") return quiz;
-
-  if (quiz.kind === "basic") {
-    const ungraded = quiz.items.filter((it) => !it.result);
-    if (ungraded.length > 0) {
-      const positions = ungraded.map((it) => it.position).join(", ");
-      throw new Error(`아직 채점하지 않은 문항이 있어요: ${positions}번`);
-    }
-  }
 
   return mockSaveQuiz({ ...quiz, status: "done" });
 }

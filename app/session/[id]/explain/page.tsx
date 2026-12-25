@@ -25,6 +25,8 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
   const [chatMessages, setChatMessages] = useState<DialogueMessage[]>([]);
   const [askSkip, setAskSkip] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [nodNonce, setNodNonce] = useState(0);
   const [nickname, setNickname] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
 
@@ -85,6 +87,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
     await api.saveUtterance(sessionId, utterance);
     setUtterances((prev) => [...prev, utterance]);
     setChatMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+    setNodNonce((n) => n + 1); // 설명을 다 들으면 고개를 끄덕인다(이해했다는 뜻은 아니다)
   }
 
   // 아이가 한 말을 고쳐 쓴다. 같은 id로 다시 저장해서 말이 늘어나지 않게 한다.
@@ -135,9 +138,6 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
     >
       {/* 왼쪽: 고칠 수 없는 칠판 (시안 C3) */}
       <ReadOnlyBoardFrame board={board}>
-        <span className="absolute top-[104px] right-[464px] rounded-full bg-cream px-3 py-1 text-sm whitespace-nowrap text-ink-soft">
-          {copy.explain.readOnlyChip}
-        </span>
         {/* 판서 고치기: 칠판 오른쪽 위 연필 */}
         <button
           type="button"
@@ -151,7 +151,13 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
       </ReadOnlyBoardFrame>
 
       {/* 오른쪽: 의자에 앉은 3D 학생. 못 불러오면 기본 도형이 선다 */}
-      <StudentWorld feet={STUDENT_SEAT} action="sit-idle" raiseHand={typing && latest?.speaker === "student"} />
+      <StudentWorld
+        feet={STUDENT_SEAT}
+        action={composing ? "sit-listen" : "sit-idle"}
+        fidget
+        burst={{ animation: "sit-nod", nonce: nodNonce }}
+        raiseHand={typing && latest?.speaker === "student"}
+      />
 
       {/* 아래: 대화창. 칠판과 같은 너비와 시작점. 말하기(마이크)와 글쓰기는 이 안에서 한다 */}
       <div className="absolute bottom-8 left-[14px]">
@@ -160,6 +166,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
           teacherTag={nickname ?? copy.explain.teacherTag}
           studentTag={copy.explain.studentTag}
           onTypingChange={setTyping}
+          onComposeChange={setComposing}
           onEdit={(message) => setEditing({ id: message.id, draft: message.text })}
           editLabel={copy.explain.editUtteranceLabel}
           input={{ wordHints, voiceAllowed, onConfirmed: handleConfirmed }}
@@ -169,7 +176,6 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
       {/* 오른쪽 아래: 다 가르쳤어요 */}
       <div className="absolute right-8 bottom-8 flex items-center gap-3">
         <Button className="h-[55px]" onClick={handleDone}>
-          <Icon name="hands" className="mr-2" />
           {copy.explain.done}
         </Button>
       </div>

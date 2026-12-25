@@ -15,7 +15,7 @@ type QuizShellProps = {
 export function QuizShell({ currentStep, onExit, children }: QuizShellProps) {
   return (
     <Stage>
-      <StageBackdrop />
+      <StageBackdrop variant="pattern" />
       <button
         type="button"
         onClick={onExit}

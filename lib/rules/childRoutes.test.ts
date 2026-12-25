@@ -25,7 +25,7 @@ describe("routeForChild", () => {
       routeForChild(
         baseChild({
           welcomedAt: "2026-01-01T00:00:00Z",
-          student: { name: "별이" },
+          student: { animal: "bear", name: "별이" },
           practiceDoneAt: null,
         }),
       ),
@@ -37,7 +37,7 @@ describe("routeForChild", () => {
       routeForChild(
         baseChild({
           welcomedAt: "2026-01-01T00:00:00Z",
-          student: { name: "별이" },
+          student: { animal: "bear", name: "별이" },
           practiceDoneAt: "2026-01-01T00:00:00Z",
         }),
       ),

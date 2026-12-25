@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mockApi } from "@/lib/api/mock";
-import { childSchema, homeTaskSchema, lessonPublicSchema } from "@/lib/api/contract";
+import { childSchema, homeTaskSchema, lessonPublicSchema, villageSchema } from "@/lib/api/contract";
 
 describe("mockApi", () => {
   it("getChildren returns data matching the contract", async () => {
@@ -89,5 +89,33 @@ describe("mockApi", () => {
     // 비우기.
     updated = await mockApi.setPlanDay(childId, days[2], null);
     expect(updated.items.some((item) => item.date === days[2])).toBe(false);
+  });
+
+  it("getVillage gives the empty starting village for a new child", async () => {
+    const children = await mockApi.getChildren();
+    const village = await mockApi.getVillage(children[0].id);
+    expect(() => villageSchema.parse(village)).not.toThrow();
+    expect(village.villageStage).toBe(0);
+    expect(village.fruitTrees).toBe(0);
+    expect(village.litLanterns).toBe(0);
+    expect(village.pinnedLetterIds).toEqual([]);
+    expect(village.garden.canWaterToday).toBe(true);
+  });
+
+  it("숲: 두 학기 단원이 학기 순서로 오고, 열린 단원만 나무가 있다", async () => {
+    const forest = await mockApi.getForest("child-1");
+    expect(forest.units.map((u) => u.semester)).toEqual([...forest.units.map((u) => u.semester)].sort());
+    const open = forest.units.filter((u) => !u.locked);
+    expect(open.length).toBeGreaterThan(0);
+    expect(open.every((u) => u.nodes.length > 0)).toBe(true);
+    expect(forest.units.filter((u) => u.locked).every((u) => u.nodes.length === 0)).toBe(true);
+    // 아직 수업한 차시가 없으면 첫 차시가 오늘 차시
+    expect(forest.focusLessonId).toBe(open[0].nodes[0].lessonId);
+  });
+
+  it("숲: 다른 과목은 단원이 없다", async () => {
+    const forest = await mockApi.getForest("child-1", { subject: "social" });
+    expect(forest.units).toEqual([]);
+    expect(forest.focusLessonId).toBeNull();
   });
 });

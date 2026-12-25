@@ -98,9 +98,7 @@ export function toQuizItem(item: BackendQuizItem): QuizItem {
     aiReason: item.ai_reason,
     result: {
       attemptNo: result.attempt_no,
-      mark: null, // 기본 문제도 시스템이 채점하므로 아이의 O/X는 없다
       aiCorrect: result.ai_correct,
-      markCorrect: null,
       state: result.state,
       evidence: result.evidence,
       aiLine: result.ai_line,

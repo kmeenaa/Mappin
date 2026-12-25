@@ -26,15 +26,11 @@ describe("mock quizzes", () => {
     expect(mockGetQuizzesForSession("s2")).toHaveLength(2);
   });
 
-  it("basic quiz items have no result, quiz items have result", () => {
+  it("기본 문제도 쪽지시험처럼 시스템이 채점한 result를 가진다(아이가 채점하지 않음)", () => {
     const { basicQuiz, quiz } = mockCreateQuizzesForSession({ sessionId: "s3", lessonId: "l1" });
-    for (const item of basicQuiz.items) {
-      expect(item.result).toBeNull();
-    }
-    for (const item of quiz.items) {
-      if (item.canHint) {
-        expect(item.result).not.toBeNull();
-      }
+    for (const item of [...basicQuiz.items, ...quiz.items]) {
+      expect(item.result).not.toBeNull();
+      expect(item.result).not.toHaveProperty("mark");
     }
   });
 });

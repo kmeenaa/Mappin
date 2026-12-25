@@ -50,14 +50,11 @@ function buildAiAnswer(content: { correctAnswer: string }, script: ScriptedItem)
   return content.correctAnswer === "1" ? "2" : "1";
 }
 
-function buildResult(script: ScriptedItem, content: { correctAnswer: string }, aiAnswer: string, kind: QuizKind): QuizResult | null {
-  if (kind === "basic") return null;
+function buildResult(script: ScriptedItem, content: { correctAnswer: string }, aiAnswer: string): QuizResult {
   const aiCorrect = aiAnswer === content.correctAnswer;
   return {
     attemptNo: 0,
-    mark: null,
     aiCorrect,
-    markCorrect: null,
     state: script.state,
     evidence: [{ kind: "relation", source: "speech", text: "선생님이 그렇게 알려 줬어요" }],
     aiLine: null,
@@ -86,7 +83,7 @@ function buildItems(lessonId: string, roundNo: Round, kind: QuizKind): QuizItem[
       attemptNo: 0,
       aiAnswer,
       aiReason: "선생님이 그렇게 알려 줬어요.",
-      result: buildResult(s, content, aiAnswer, kind),
+      result: buildResult(s, content, aiAnswer),
       hints: [],
       canHint: s.state !== "correct",
       hintSteps: 1,

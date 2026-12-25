@@ -12,6 +12,8 @@ import { PinPad } from "@/components/auth/PinPad";
 import { BackPill } from "@/components/ui/BackPill";
 import { FormCard } from "@/components/ui/FormCard";
 import { SkyBackground } from "@/components/ui/SkyBackground";
+import { TeacherFace } from "@/components/world/TeacherFace";
+import { TEACHER_MODEL_URL } from "@/lib/teachers";
 
 // A7-1. 비밀번호 입력 (docs/screens.md A7-1).
 export default function PinEnterPage() {
@@ -71,7 +73,14 @@ export default function PinEnterPage() {
       <main className="z-10 flex flex-1 flex-col items-center justify-center p-6">
         <FormCard className="max-w-[460px] items-center gap-5">
           <div className="flex items-center gap-4">
-            <Image src="/images/student-face.svg" alt="" width={64} height={64} />
+            <div className="shrink-0 rounded-full border-[3px] border-wood-light bg-cream p-0.5">
+              <TeacherFace
+                url={TEACHER_MODEL_URL[child.teacher]}
+                size={64}
+                framing="bust"
+                fallback={<Image src="/images/student-face.svg" alt="" width={64} height={64} />}
+              />
+            </div>
             <h1 className="font-display text-[30px] leading-none text-ink">{copy.pin.enter.title(child.nickname)}</h1>
           </div>
 

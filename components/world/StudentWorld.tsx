@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { studentModelUrl } from "@/content/students";
+import { useStudentAnimal } from "@/stores/studentStore";
 import { AnimatedModel } from "@/components/world/AnimatedModel";
 import { Model } from "@/components/world/Model";
 import { WorldCanvas, type WorldStatus } from "@/components/world/WorldCanvas";
@@ -17,6 +19,10 @@ type StudentWorldProps = {
   action: StudentAction;
   /** true인 동안 손을 든다. 앉은 자세 위에 천천히 들고, 끝나면 천천히 내린다 */
   raiseHand?: boolean;
+  /** 값이 바뀔 때마다 동작을 한 번 보여 준다(예: 고개 끄덕임) */
+  burst?: { animation: string; nonce: number };
+  /** 가만히 앉아 있을 때 가끔 머리를 긁는 등 작은 몸짓을 한다 */
+  fidget?: boolean;
   /** 전체 크기 배율. 학생 패널처럼 작은 자리에 놓을 때 줄인다 (기본 1) */
   scale?: number;
   onStatus?: (status: WorldStatus) => void;
@@ -36,16 +42,18 @@ const NOTE_LEAN = 0;
 
 // 설명하기 같은 분할 화면의 3D 학생. 의자에 앉아 있고, 가끔 고개를 끄덕인다.
 // 반응은 이해했는지를 뜻하지 않는다 (docs/screens.md C3).
-export function StudentWorld({ feet, action, raiseHand = false, scale = 1, onStatus, fallback = null }: StudentWorldProps) {
+export function StudentWorld({ feet, action, raiseHand = false, burst, fidget = false, scale = 1, onStatus, fallback = null }: StudentWorldProps) {
+  const animal = useStudentAnimal();
   return (
     <WorldCanvas onStatus={onStatus ?? (() => {})} fallback={fallback} tilt={STUDENT_TILT}>
       <Model url="/models/student-chair.glb" at={{ x: feet.x, y: feet.y - 11 * scale * DEPTH }} size={{ height: 156 * scale }} />
       <AnimatedModel
-        url="/models/student-bear.glb"
+        url={studentModelUrl(animal)}
         at={{ x: feet.x, y: feet.y - 4 * scale * DEPTH }}
         height={267 * scale}
         animation={action}
-        occasional={action === "sit-listen" ? { animation: "nod", every: [3, 6] } : undefined}
+        occasional={action === "sit-listen" ? { animation: "sit-nod", every: [3, 6] } : action === "sit-idle" && fidget ? { animation: "sit-scratch", every: [6, 11] } : undefined}
+        burst={burst}
         overlay={{ animation: "sit-raise", active: raiseHand, holdAt: 1.0, rise: 0.9, fall: 1.1, minHold: 2.0 }}
         lift={74 * scale}
       />

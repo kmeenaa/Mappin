@@ -122,7 +122,7 @@ export default function ParentPage() {
 
   return (
     <Stage>
-      <StageBackdrop />
+      <StageBackdrop variant="flowers" />
       <BackPill label={copy.parent.back} onClick={() => router.push("/profiles")} />
       <TitlePill>{copy.parent.title}</TitlePill>
 

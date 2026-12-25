@@ -49,7 +49,7 @@ describe("가입부터 아이 만들기, 로그인까지 이어지는 흐름", (
     expect(updated.welcomedAt).not.toBeNull();
     expect(updated.student?.name).not.toBeNull();
 
-    updated = await api.createStudent(child.id, "하루");
+    updated = await api.createStudent(child.id, "cat", "하루");
     expect(updated.student?.name).toBe("하루");
 
     updated = await api.markPracticeDone(child.id);

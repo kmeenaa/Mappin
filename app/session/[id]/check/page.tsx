@@ -14,6 +14,15 @@ import { StudentWorld } from "@/components/world/StudentWorld";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 
+// 학생의 말. 기본 문제도 시작할 때 시스템이 채점해 오므로, 문제를 열면 곧바로 이 말을 한다.
+// 아이는 채점하지 않는다. 맞았는지 틀렸는지에 따라 학생이 한마디 한다.
+function reactionMessages(item: QuizItem): ChatMessage[] {
+  const result = item.result;
+  if (!result) return [];
+  const text = result.aiLine ?? (result.state === "correct" ? copy.check.studentAckLine : copy.check.studentWrongLine);
+  return [{ id: `result-${item.itemId}-${result.attemptNo}`, speaker: "student", text }];
+}
+
 export default function CheckPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: sessionId } = use(params);
   const router = useRouter();
@@ -28,7 +37,6 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   const quiz = useQuizStore((state) => state.quiz);
   const hydrate = useQuizStore((state) => state.hydrate);
   const start = useQuizStore((state) => state.start);
-  const markItem = useQuizStore((state) => state.markItem);
   const reExplainItem = useQuizStore((state) => state.reExplainItem);
   const requestHint = useQuizStore((state) => state.requestHint);
 
@@ -49,6 +57,9 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       if (result.basicQuiz.status === "scheduled") {
         await start();
       }
+      // 기본 문제도 시작할 때 시스템이 채점해서 온다. 첫 문제에 대한 학생의 말부터 보여 준다.
+      const first = useQuizStore.getState().quiz?.items[0];
+      if (first) setChatMessages(reactionMessages(first));
 
       const children = await api.getChildren();
       if (cancelled) return;
@@ -61,15 +72,6 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     };
   }, [sessionId, hydrate, start, router]);
 
-  async function handleMark(itemId: string, mark: "O" | "X") {
-    const result = await markItem(itemId, mark);
-    if (result) {
-      // 학생의 반응. 아이의 채점이 시스템 채점과 달라도 알리지 않는다
-      const line = result.aiLine ?? (result.state === "correct" ? copy.check.studentAckLine : copy.check.studentWrongLine);
-      setChatMessages((prev) => [...prev, { id: `mark-${itemId}`, speaker: "student", text: line }]);
-    }
-  }
-
   async function handleConfirmed(itemId: string, confirmed: ConfirmedUtterance) {
     const utterance: Utterance = {
       id: crypto.randomUUID(),
@@ -81,8 +83,12 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       itemId,
       createdAt: new Date().toISOString(),
     };
-    await reExplainItem(itemId, utterance);
-    setChatMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+    const updated = await reExplainItem(itemId, utterance);
+    setChatMessages((prev) => [
+      ...prev,
+      { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText },
+      ...(updated ? reactionMessages(updated) : []),
+    ]);
   }
 
   async function handleHint(itemId: string) {
@@ -95,8 +101,9 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     if (currentIndex >= (quiz?.items.length ?? 0) - 1) {
       router.push(`/session/${sessionId}/done`);
     } else {
+      const nextItem = quiz?.items[currentIndex + 1];
       setCurrentIndex((i) => i + 1);
-      setChatMessages([]);
+      setChatMessages(nextItem ? reactionMessages(nextItem) : []);
     }
   }
 
@@ -109,16 +116,12 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   }
 
   const item: QuizItem | null = quiz.items[currentIndex] ?? null;
-  const hasResult = item?.result !== null;
   const isCorrectState = item?.result?.state === "correct";
   const isLast = currentIndex >= quiz.items.length - 1;
-  const needsReExplain = hasResult && !isCorrectState;
+  const needsReExplain = item?.result !== null && !isCorrectState;
   const reExplainDone = needsReExplain && item && item.result && item.result.reExplainsLeft <= 0;
   const resolved = isCorrectState || reExplainDone;
-  const marked = item?.result?.mark ?? null;
   const canAskReExplain = needsReExplain && !reExplainDone && item;
-
-  const oxBase = "flex h-[88px] w-[140px] items-center justify-center rounded-2xl font-display text-5xl transition";
 
   return (
     <SessionShell
@@ -131,9 +134,20 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       <div className="absolute top-[88px] left-6 flex h-[592px] w-[600px] flex-col items-start gap-4 overflow-y-auto rounded-3xl border-2 border-wood-light bg-paper p-6 shadow-[0px_12px_24px_0px_#4a33263d]">
         {item ? (
           <>
-            <span className="rounded-full bg-cream px-3 py-1 text-sm whitespace-nowrap text-ink">
-              {copy.check.counter(currentIndex + 1, quiz.items.length)}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-cream px-3 py-1 text-sm whitespace-nowrap text-ink">
+                {copy.check.counter(currentIndex + 1, quiz.items.length)}
+              </span>
+              {/* 시스템이 채점한 결과. 맞았는지 틀렸는지만 알려 주고 점수나 개수는 보여 주지 않는다 */}
+              {item.result ? (
+                <span
+                  role="status"
+                  className={`rounded-full px-3 py-1 text-sm whitespace-nowrap text-paper ${isCorrectState ? "bg-leaf-dark" : "bg-coral-dark"}`}
+                >
+                  {isCorrectState ? copy.check.verdictCorrect : copy.check.verdictWrong}
+                </span>
+              ) : null}
+            </div>
             <p className="w-[552px] font-display text-2xl text-ink">{item.prompt}</p>
 
             {/* 학생의 답과 한마디 */}
@@ -157,30 +171,6 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
                 <p className="font-display text-[22px] text-ink">{item.aiAnswer}</p>
               )}
               {item.aiReason ? <p className="text-[15px] text-ink-soft">&ldquo;{item.aiReason}&rdquo;</p> : null}
-            </div>
-
-            {/* O, X: 아이가 직접 채점한다 */}
-            <div className="flex gap-4">
-              <button
-                type="button"
-                disabled={hasResult}
-                onClick={() => handleMark(item.itemId, "O")}
-                className={`${oxBase} border-2 ${
-                  marked === "O" ? "border-leaf-dark bg-leaf-dark text-paper" : "border-wood-dark bg-paper text-ink"
-                } ${hasResult ? "cursor-default" : "hover:brightness-95"}`}
-              >
-                O
-              </button>
-              <button
-                type="button"
-                disabled={hasResult}
-                onClick={() => handleMark(item.itemId, "X")}
-                className={`${oxBase} border-2 ${
-                  marked === "X" ? "border-coral-dark bg-coral-dark text-paper" : "border-wood-dark bg-paper text-ink"
-                } ${hasResult ? "cursor-default" : "hover:brightness-95"}`}
-              >
-                X
-              </button>
             </div>
 
             {/* 다시 설명: 힌트 보기와 판서 고치기 */}
@@ -259,7 +249,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
 
       {/* 판서를 닫아 둔 동안에만 3D 학생이 패널 위쪽에 앉아 있다 */}
       {!showBoard ? (
-        <StudentWorld feet={{ x: 828, y: 306 }} scale={0.5} action={hasResult ? "sit-idle" : "sit-write"} />
+        <StudentWorld feet={{ x: 828, y: 306 }} scale={0.5} action="sit-idle" />
       ) : null}
 
       {/* 다음 문제 */}

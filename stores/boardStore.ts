@@ -29,6 +29,7 @@ type BoardStoreState = {
   groupSelection: string[];
   linkFrom: string | null;
   past: Board[];
+  future: Board[];
   saveStatus: SaveStatus;
   guideState: ReturnType<typeof getBoardHelpState> | null;
   coverage: BoardCoverage | null;
@@ -51,6 +52,7 @@ type BoardStoreState = {
   setLinkLabel: (lineId: string, label: string, direction?: LineDirection) => void;
   deleteLink: (lineId: string) => void;
   undo: () => void;
+  redo: () => void;
   pressGuide: () => string;
   goToStep: (step: LessonStep) => Promise<void>;
 };
@@ -85,7 +87,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
   function pushHistoryAndSet(nextBoard: Board) {
     const { past, board, sessionId } = get();
     const nextPast = [...past, { ...board, cards: cloneBoard(board) }].slice(-MAX_UNDO);
-    set({ board: nextBoard, past: nextPast });
+    set({ board: nextBoard, past: nextPast, future: [] });
     scheduleSave(sessionId, nextBoard, set);
   }
 
@@ -98,6 +100,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     groupSelection: [],
     linkFrom: null,
     past: [],
+    future: [],
     saveStatus: "idle",
     coverage: null,
     guideState: null,
@@ -116,6 +119,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         groupSelection: [],
         linkFrom: null,
         past: [],
+        future: [],
         saveStatus: "idle",
         guideState: null,
         guideLevel: 1,
@@ -293,11 +297,20 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     undo() {
-      const { past, sessionId } = get();
+      const { past, future, board, sessionId } = get();
       if (past.length === 0) return;
       const previous = past[past.length - 1];
-      set({ board: previous, past: past.slice(0, -1) });
+      set({ board: previous, past: past.slice(0, -1), future: [...future, { ...board, cards: cloneBoard(board) }] });
       scheduleSave(sessionId, previous, set);
+    },
+
+    // 되돌린 것을 다시 한다. 새로 고치면 다시 할 것은 사라진다.
+    redo() {
+      const { past, future, board, sessionId } = get();
+      if (future.length === 0) return;
+      const next = future[future.length - 1];
+      set({ board: next, past: [...past, { ...board, cards: cloneBoard(board) }], future: future.slice(0, -1) });
+      scheduleSave(sessionId, next, set);
     },
 
     // 아이가 교장선생님을 누를 때만 말한다. 같은 상황에서 다시 누르면 한 단계씩 구체적으로 바뀐다 (PRD 3-2, 3-9).

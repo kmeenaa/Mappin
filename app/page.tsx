@@ -6,6 +6,8 @@ import Image from "next/image";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Button } from "@/components/ui/Button";
+import { StartCast } from "@/components/world/StartCast";
+import { Logo } from "@/components/ui/Logo";
 import { SkyBackground } from "@/components/ui/SkyBackground";
 
 export default function StartPage() {
@@ -33,51 +35,52 @@ export default function StartPage() {
   return (
     <SkyBackground>
       <main className="z-10 flex flex-1 flex-col items-center justify-center p-6">
-        {/* 시작 카드 — Figma: 520w, paper bg, rounded-[32px], border-2 wood-light, shadow */}
-        <div className="flex w-full max-w-[520px] flex-col items-center gap-4 rounded-[32px] border-2 border-wood-light bg-paper p-9 shadow-[0px_16px_32px_0px_#4a332647]">
-          {/* 그림: 학생 얼굴 + 작은 칠판 */}
-          <div className="relative h-[150px] w-[300px]">
-            <div className="absolute left-[120px] top-[10px] h-[110px] w-[170px] rounded-[18px] bg-wood">
-              <div className="absolute left-2 top-2 h-[86px] w-[154px] rounded-[12px] bg-board" />
-              <div className="absolute left-6 top-[22px] h-[18px] w-10 rounded-[5px] bg-paper" />
-              <div className="absolute left-[90px] top-[22px] h-[18px] w-11 rounded-[5px] bg-paper" />
-              <div className="absolute left-10 top-[60px] h-[18px] w-[50px] rounded-[5px] bg-paper" />
-            </div>
-            <div className="absolute left-[10px] top-[30px] h-[120px] w-[120px]">
-              <Image src="/images/student-face.svg" alt="" fill />
+        {/* 시작 카드: 칠판 모양(나무 틀 → 안쪽 틀 → 초록 칠판 면, 아래에 분필 받침과 분필, 지우개) */}
+        <div className="relative w-full max-w-[640px] rounded-[40px] bg-wood p-2 pb-9 drop-shadow-[0_16px_16px_rgba(74,51,38,0.32)]">
+          <div className="rounded-[34px] bg-wood-light p-2">
+            <div className="flex flex-col items-center gap-9 rounded-[28px] bg-board p-9">
+              {/* 타이틀 */}
+              <h1 className="my-2">
+                <Logo name={copy.start.serviceName} size={80} />
+              </h1>
+
+              {/* 버튼 영역: 세 버튼이 같은 크기로 같은 간격을 두고 한 줄에 선다 */}
+              <div className="grid w-full grid-cols-3 gap-3">
+                <Button fullWidth className="bg-chalk-yellow! px-0 whitespace-nowrap text-ink! hover:brightness-95" onClick={() => router.push("/opening")}>
+                  {copy.start.newHere}
+                </Button>
+                <Button fullWidth variant="secondary" className="px-0 whitespace-nowrap" onClick={() => router.push("/login")}>
+                  {copy.start.guardianLogin}
+                </Button>
+                <Button fullWidth variant="secondary" className="px-0 whitespace-nowrap" onClick={() => router.push("/child-login")}>
+                  {copy.start.childLogin}
+                </Button>
+              </div>
+
+              {/* 동물 학생 6종 */}
+              <div className="relative h-[130px] w-[568px] max-w-full">
+                <StartCast
+                  size={{ width: 568, height: 130 }}
+                  fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} className="mx-auto" />}
+                />
+              </div>
             </div>
           </div>
 
-          {/* 타이틀 */}
-          <h1 className="font-display text-[56px] leading-none text-leaf-dark">
-            {copy.start.serviceName}
-          </h1>
-
-          {/* 태그라인 */}
-          <p className="text-[18px] text-ink-soft">
-            {copy.start.tagline}
-          </p>
-
-          {/* 버튼 영역 */}
-          <div className="flex flex-col items-center gap-2.5">
-            <Button onClick={() => router.push("/signup")}>
-              {copy.start.newHere}
-            </Button>
-
-            {/* "보호자와 함께 해요" 칩 */}
-            <span className="rounded-full bg-cream px-3 py-0.5 text-[13px] text-ink">
-              {copy.start.newHereHint}
-            </span>
-
-            {/* 로그인 버튼 둘 */}
-            <div className="flex gap-2.5">
-              <Button variant="secondary" onClick={() => router.push("/login")}>
-                {copy.start.guardianLogin}
-              </Button>
-              <Button variant="secondary" onClick={() => router.push("/child-login")}>
-                {copy.start.childLogin}
-              </Button>
+          {/* 분필 받침, 분필, 지우개 (장식) */}
+          <div aria-hidden className="pointer-events-none absolute right-12 bottom-2 left-12 h-[18px] rounded-[9px] bg-wood-dark" />
+          {[
+            { left: 56, color: "bg-chalk", rotate: "rotate-3" },
+            { left: 100, color: "bg-chalk-yellow", rotate: "-rotate-[4deg]" },
+            { left: 144, color: "bg-chalk-pink", rotate: "rotate-3" },
+            { left: 188, color: "bg-sky", rotate: "-rotate-[4deg]" },
+          ].map((chalk) => (
+            <div key={chalk.left} aria-hidden className="pointer-events-none absolute bottom-[22px]" style={{ left: chalk.left }}>
+              <div className={`h-3 w-[34px] rounded-md ${chalk.color} ${chalk.rotate}`} />
             </div>
+          ))}
+          <div aria-hidden className="pointer-events-none absolute right-16 bottom-[18px] h-[24px] w-[60px] overflow-hidden rounded-lg bg-wood-light">
+            <div className="absolute top-3.5 left-0 h-2.5 w-full rounded bg-ink opacity-60" />
           </div>
         </div>
       </main>

@@ -31,8 +31,12 @@ type Props = {
   animation: string;
   occasional?: Occasional; // 기본 동작 사이사이에 한 번씩 하는 동작
   overlay?: Overlay;
+  /** nonce가 바뀔 때마다 이 동작을 한 번 한다(학생을 눌렀을 때 손 흔들기처럼) */
+  burst?: { animation: string; nonce: number };
   rotationY?: number;
   lift?: number;
+  /** 발밑 그림자. 기본은 켠다 */
+  shadow?: boolean;
 };
 
 function randomBetween([min, max]: [number, number]) {
@@ -69,8 +73,10 @@ function Loaded({
   animation,
   occasional,
   overlay,
+  burst,
   rotationY = 0,
   lift = 0,
+  shadow = true,
 }: Props) {
   const gltf = useGLTF(url);
   const tilt = useTilt();
@@ -84,6 +90,7 @@ function Loaded({
   const waiting = useRef(0);
   const waitFor = useRef(occasional ? randomBetween(occasional.every) : 0);
   const playingExtra = useRef(false);
+  const oneShot = useRef<AnimationAction | null>(null);
   const overlayWeight = useRef(0);
   const overlayHeld = useRef(0); // 올린 뒤 흐른 시간(초)
   const overlayOn = useRef(false);
@@ -93,6 +100,11 @@ function Loaded({
 
   useEffect(() => {
     const base = actions[baseName] ?? Object.values(actions)[0] ?? null;
+    // 기본 동작이 바뀌면(서 있다가 걷기 시작) 하던 사이사이 동작은 곧바로 접는다
+    for (const action of Object.values(actions)) if (action && action !== base) action.fadeOut(0.15);
+    playingExtra.current = false;
+    oneShot.current = null;
+    waiting.current = 0;
     base?.reset().fadeIn(0.2).play();
     current.current = base;
     return () => {
@@ -106,13 +118,27 @@ function Loaded({
     const extra = actions[extraName];
     clampOnce(extra);
     const onFinished = (event: { action: AnimationAction }) => {
-      if (event.action !== extra) return;
+      if (event.action !== extra && event.action !== oneShot.current) return;
+      oneShot.current = null;
       playingExtra.current = false;
       switchTo(current, actions[baseName]);
     };
     mixer.addEventListener("finished", onFinished);
     return () => mixer.removeEventListener("finished", onFinished);
   }, [mixer, actions, baseName, extraName]);
+
+  // 밖에서 누른 신호로 하는 동작. 이미 다른 동작을 하는 중이면 그 동작이 끝난 뒤가 아니라 건너뛴다.
+  const burstNonce = burst?.nonce ?? 0;
+  useEffect(() => {
+    if (!burst || burstNonce === 0 || playingExtra.current) return;
+    const action = actions[burst.animation];
+    if (!action) return;
+    clampOnce(action);
+    oneShot.current = action;
+    playingExtra.current = true;
+    switchTo(current, action);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [burstNonce]);
 
   useFrame((_, delta) => {
     if (overlay) {
@@ -172,7 +198,7 @@ function Loaded({
 
   return (
     <group position={toWorld(at, 0, tilt)} rotation={[0, rotationY, 0]}>
-      <GroundShadow radius={fitted.footprint * 0.5} />
+      {shadow ? <GroundShadow radius={fitted.footprint * 0.5} /> : null}
       <group
         ref={body}
         position={[0, screenHeight(lift, tilt), 0]}

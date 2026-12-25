@@ -70,7 +70,7 @@ export default function ConsentPage() {
   }
 
   return (
-    <SkyBackground>
+    <SkyBackground variant="flowers">
       <BackPill
         label={copy.nav.backPrev}
         onClick={() => router.push("/signup")}

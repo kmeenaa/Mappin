@@ -7,7 +7,12 @@ import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
 import type { Child } from "@/lib/types";
-import { isValidNickname } from "@/lib/rules/signupValidation";
+import { isAllowedStudentName, isValidNickname } from "@/lib/rules/signupValidation";
+import { STUDENT_ANIMAL_INFO } from "@/content/students";
+import { useStudentStore } from "@/stores/studentStore";
+import { StudentWave } from "@/components/world/StudentWave";
+import { TeacherFace } from "@/components/world/TeacherFace";
+import { TEACHER_MODEL_URL } from "@/lib/teachers";
 import { Stage } from "@/components/ui/Stage";
 import { StageBackdrop } from "@/components/ui/StageBackdrop";
 import { BackPill } from "@/components/ui/BackPill";
@@ -20,6 +25,8 @@ export default function MyPage() {
   const router = useRouter();
   const [child, setChild] = useState<Child | null>(null);
   const [nickname, setNickname] = useState("");
+  const [studentName, setStudentName] = useState("");
+  const [failed, setFailed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -37,6 +44,9 @@ export default function MyPage() {
       const found = children.find((c) => c.id === childId) ?? null;
       setChild(found);
       setNickname(found?.nickname ?? "");
+      setStudentName(found?.student?.name ?? "");
+      // 학생 동물은 B8에서 바꿀 수 없으므로 여기서 읽어 3D 학생에 쓴다.
+      useStudentStore.getState().set(found?.student?.animal ?? null);
     })();
     return () => {
       cancelled = true;
@@ -46,24 +56,41 @@ export default function MyPage() {
   async function handleSave() {
     setSubmitted(true);
     setSaved(false);
+    setFailed(false);
     if (!child || !isValidNickname(nickname)) return;
+    if (child.student && !isAllowedStudentName(studentName)) return;
     setSaving(true);
-    const updated = await api.updateNickname(child.id, nickname.trim());
-    setChild(updated);
+    try {
+      let updated = await api.updateNickname(child.id, nickname.trim());
+      if (child.student && studentName.trim() !== child.student.name) {
+        updated = await api.updateStudentName(child.id, studentName.trim());
+      }
+      setChild(updated);
+      setStudentName(updated.student?.name ?? "");
+      setSaved(true);
+    } catch {
+      setFailed(true);
+    }
     setSaving(false);
-    setSaved(true);
   }
 
   if (!child) return null;
 
   const nicknameError = submitted && !isValidNickname(nickname) ? copy.childProfile.errors.nicknameRequired : undefined;
 
+  const studentNameError =
+    submitted && child.student && !isAllowedStudentName(studentName)
+      ? studentName.trim().length === 0
+        ? copy.mypage.studentNameEmpty
+        : copy.mypage.studentNameRejected
+      : undefined;
+
   return (
     <Stage>
-      <StageBackdrop />
+      <StageBackdrop variant="flowers" />
       <BackPill label={copy.mypage.back} onClick={() => router.push("/home")} />
-      <main className="absolute top-[113px] left-[262px] flex w-[500px] flex-col items-center gap-4 rounded-[28px] border-2 border-wood-light bg-paper p-7 shadow-[0px_14px_28px_0px_#4a332642]">
-        <Image src="/images/student-face.svg" alt="" width={120} height={120} />
+      <main className="absolute top-[40px] left-[262px] flex w-[500px] flex-col items-center gap-3 rounded-[28px] border-2 border-wood-light bg-paper p-7 shadow-[0px_14px_28px_0px_#4a332642]">
+        <TeacherFace url={TEACHER_MODEL_URL[child.teacher]} size={120} framing="bust" fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />} />
         <h1 className="font-display text-[30px] text-ink">{copy.mypage.title(child.nickname)}</h1>
         <span className="rounded-full bg-cream px-2.5 py-[3px] text-xs text-ink-soft">{copy.mypage.gradeChip}</span>
 
@@ -79,7 +106,32 @@ export default function MyPage() {
             }}
             error={nicknameError}
           />
+          {child.student ? (
+            <div className="flex w-full items-center gap-4 rounded-[18px] bg-cream p-3">
+              <div className="relative h-[110px] w-[110px] shrink-0" aria-label={STUDENT_ANIMAL_INFO[child.student.animal].label}>
+                <StudentWave size={{ width: 110, height: 110 }} fallback={null} />
+              </div>
+              <div className="flex-1">
+                <Input
+                  label={copy.mypage.studentNameLabel}
+                  value={studentName}
+                  maxLength={8}
+                  hint={copy.mypage.studentNameHint}
+                  onChange={(e) => {
+                    setStudentName(e.target.value);
+                    setSaved(false);
+                  }}
+                  error={studentNameError}
+                />
+              </div>
+            </div>
+          ) : null}
           <div className="flex items-center justify-end gap-3">
+            {failed ? (
+              <span role="alert" className="text-sm text-ink">
+                {copy.mypage.saveFailed}
+              </span>
+            ) : null}
             {saved ? (
               <span role="status" className="text-sm text-leaf-dark">
                 {copy.mypage.saved}
@@ -96,6 +148,10 @@ export default function MyPage() {
           <Button variant="secondary" onClick={() => router.push("/boards")}>
             <Icon name="notebook" className="mr-2" />
             {copy.mypage.pastBoards}
+          </Button>
+          <Button variant="secondary" onClick={() => router.push("/letters")}>
+            <Icon name="mail" className="mr-2" />
+            {copy.mypage.letters}
           </Button>
         </div>
       </main>

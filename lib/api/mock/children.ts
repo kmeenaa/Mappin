@@ -1,6 +1,8 @@
 import type { Child, TeacherLook } from "@/lib/types";
-import { readJson, writeJson } from "@/lib/api/mock/storage";
+import { readJson, removeByPrefix, writeJson } from "@/lib/api/mock/storage";
 import { pinProblem } from "@/lib/rules/pinRules";
+import { isAllowedStudentName } from "@/lib/rules/signupValidation";
+import { STUDENT_ANIMAL_INFO, type StudentAnimal } from "@/content/students";
 
 const CHILDREN_KEY = "mappin:children";
 const SEED_GUARDIAN_ID = "seed-guardian"; // 로그인 없이 쓰던 기존 데모/개발 흐름이 계속 동작하도록 둔 씨앗 아이.
@@ -101,22 +103,38 @@ function updateChild(childId: string, patch: Partial<Omit<Child, "hasPin">>): Ch
   return updateStored(childId, patch);
 }
 
-// A8 "좋아요, 시작할래요": 학생은 1종 고정이라 이름 짓는 화면 없이 기본 이름을 바로 붙인다 (문서에 없는 결정, 사용자 확인됨).
-const DEFAULT_STUDENT_NAME = "별이";
-
+// A8 "좋아요, 시작할래요": 학생은 A10에서 따로 고른다.
 export function mockMarkWelcomed(childId: string): Child {
-  const child = mockGetChild(childId);
-  const patch = child.student ? {} : { student: { name: DEFAULT_STUDENT_NAME } };
-  return updateChild(childId, { ...patch, welcomedAt: new Date().toISOString() });
+  return updateChild(childId, { welcomedAt: new Date().toISOString() });
 }
 
 export function mockMarkPracticeDone(childId: string): Child {
   return updateChild(childId, { practiceDoneAt: new Date().toISOString() });
 }
 
-// A9 "우리 반으로!": 학생은 1종 고정, 이름만 정한다.
-export function mockCreateStudent(childId: string, name: string): Child {
-  return updateChild(childId, { student: { name } });
+// A10 "이 친구로 할래요": 동물은 한 번 고르면 바꿀 수 없고(409), 이름은 걸러지는 말이면 저장하지 않는다.
+export function mockCreateStudent(childId: string, animal: StudentAnimal, name: string): Child {
+  if (mockGetChild(childId).student) throw new Error("이미 학생을 골랐어요");
+  if (!isAllowedStudentName(name)) throw new Error("이름을 다시 지어 주세요");
+  return updateChild(childId, { student: { animal, name: name.trim() } });
+}
+
+// 개발 전용: 선생님 모습과 학생 동물을 바로 바꾼다. 학생 이름은 그대로 두고, 처음이면 동물의 예시 이름을 쓴다.
+export function mockDevSetCharacters(childId: string, patch: { teacher?: TeacherLook; studentAnimal?: StudentAnimal | null }): Child {
+  const child = mockGetChild(childId);
+  const next: Partial<Child> = {};
+  if (patch.teacher) next.teacher = patch.teacher;
+  if (patch.studentAnimal === null) next.student = null;
+  else if (patch.studentAnimal) next.student = { animal: patch.studentAnimal, name: child.student?.name ?? STUDENT_ANIMAL_INFO[patch.studentAnimal].exampleName };
+  return updateChild(childId, next);
+}
+
+// B8 "저장": 학생 이름만 바꾼다. 동물은 그대로이고, 걸러지는 이름은 저장하지 않는다.
+export function mockUpdateStudentName(childId: string, name: string): Child {
+  const student = mockGetChild(childId).student;
+  if (!student) throw new Error("아직 학생을 고르지 않았어요");
+  if (!isAllowedStudentName(name)) throw new Error("이름을 다시 지어 주세요");
+  return updateChild(childId, { student: { ...student, name: name.trim() } });
 }
 
 // B8 "저장": 닉네임을 바꾸면 모든 화면에 바로 반영된다.
@@ -181,4 +199,9 @@ export function mockConsumeConnectCode(code: string): { child: Child; guardianId
   if (!stored) return null;
   writeJson(CONNECT_CODES_KEY, readCodes().filter((r) => r !== record && r.code !== code));
   return { child: strip(stored), guardianId: stored.guardianId };
+}
+
+// 개발 전용: 이 기기에 저장된 가짜 데이터를 모두 지워 처음부터 다시 시작한다.
+export function mockDevReset(): void {
+  removeByPrefix("mappin:");
 }

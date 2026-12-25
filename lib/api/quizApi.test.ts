@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "@/lib/api";
 
 describe("기본 문제 + 쪽지시험 API (mock, 전체 흐름)", () => {
-  it("수업 끝 → 기본 문제 채점 → 쪽지시험 확인까지 계약을 지킨다", async () => {
+  it("수업 끝 → 기본 문제(시스템 채점) → 쪽지시험 확인까지 계약을 지킨다", async () => {
     const session = await api.createSession({ childId: "c1", lessonId: "example-unit1-lesson1" });
     const { basicQuiz, quiz: quiz1 } = await api.finishSession(session.id);
 
@@ -13,15 +13,10 @@ describe("기본 문제 + 쪽지시험 API (mock, 전체 흐름)", () => {
 
     const basic = await api.startQuiz(basicQuiz!.id);
     expect(basic.items).toHaveLength(3);
+    // 기본 문제도 시작할 때 시스템이 채점해서 온다. 아이는 채점하지 않는다.
     for (const item of basic.items) {
-      expect(item.result).toBeNull();
-    }
-
-    // 아이가 O/X로 채점
-    for (const item of basic.items) {
-      const result = await api.markQuizItem(item.itemId, "O");
-      expect(result.mark).toBe("O");
-      expect(result.state).toBeDefined();
+      expect(item.result).not.toBeNull();
+      expect(item.result).not.toHaveProperty("mark");
     }
 
     const finishedBasic = await api.finishQuiz(basic.id);

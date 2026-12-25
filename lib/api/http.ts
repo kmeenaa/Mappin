@@ -259,11 +259,6 @@ export const httpApi: ApiClient = {
     return toQuiz(quiz, await screenLessonIdOf(quiz.lesson_id));
   },
 
-  // 백엔드는 확인 문제도 스스로 채점해서 보낸다. 화면에서 O/X 채점을 없앨 때 이 함수도 함께 지운다.
-  async markQuizItem() {
-    throw new Error("채점은 이미 끝났어요");
-  },
-
   async requestHint(itemId, step) {
     const hint = await write("POST", `/quiz-items/${encodeURIComponent(itemId)}/hints`, hintSchema, { step });
     return { step: hint.step, text: hint.text, hintsLeft: hint.hints_left };

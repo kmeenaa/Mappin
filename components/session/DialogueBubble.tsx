@@ -26,6 +26,8 @@ type DialogueBubbleProps = {
   studentTag: string;
   /** 글자가 나오는 중이면 true. 학생이 말하는 동안 손을 드는 것처럼 3D 쪽 동작에 쓴다 */
   onTypingChange?: (typing: boolean) => void;
+  /** 아이가 말하거나 글을 쓰는 중이면 true (학생이 듣는 자세를 잡는 데 쓴다) */
+  onComposeChange?: (composing: boolean) => void;
   /** 선생님(아이)이 한 말 옆에 고치기 연필을 보여준다. 글자가 다 나온 뒤에만 */
   onEdit?: (message: DialogueMessage) => void;
   editLabel?: string;
@@ -101,7 +103,7 @@ function RoundButton({
 
 // 시안 C3의 대화창: 둥근 말풍선과 비스듬한 이름표. 가장 최근 말 하나를 보여주고, 길면 안에서 넘겨 본다.
 // input을 주면 이 안에서 아이가 말하거나(오른쪽 마이크) 글로 쓴다(말풍선을 눌러서).
-export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange, onEdit, editLabel, input }: DialogueBubbleProps) {
+export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange, onComposeChange, onEdit, editLabel, input }: DialogueBubbleProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<HTMLSpanElement>(null);
   const [writingId, setWritingId] = useState<string | null>(null);
@@ -121,6 +123,12 @@ export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange
     onTypingChange?.(typing);
   }, [typing, onTypingChange]);
   useEffect(() => () => onTypingChange?.(false), [onTypingChange]);
+
+  const speakingOrWriting = voice.state === "listening" || writing;
+  useEffect(() => {
+    onComposeChange?.(speakingOrWriting);
+  }, [speakingOrWriting, onComposeChange]);
+  useEffect(() => () => onComposeChange?.(false), [onComposeChange]);
 
   // 쓰이는 글자가 보이는 칸 아래로 내려가면 따라 내려간다.
   useEffect(() => {

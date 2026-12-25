@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect } from "react";
 import { copy } from "@/content/copy";
 import { useTypedLength } from "@/components/session/DialogueBubble";
+import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { GuideOwl } from "@/components/world/GuideOwl";
 
@@ -82,13 +83,11 @@ export function TutorialChrome({ phase, line, lineKey, tag = copy.tutorial.owlTa
         ) : null}
       </div>
 
-      <div className="absolute right-8 bottom-8 z-30 flex">
-        <button type="button" onClick={onReplay} className="flex h-14 w-[143px] items-center justify-center rounded-l-[28px] bg-cream pr-3 text-[18px] text-wood-dark hover:brightness-95">
+      <div className="absolute right-8 bottom-8 z-30 flex gap-3">
+        <Button variant="soft" onClick={onReplay}>
           ↺ {copy.tutorial.replay}
-        </button>
-        <button type="button" onClick={onNext} className="flex h-14 min-w-[103px] items-center justify-center rounded-r-[28px] rounded-l-[6px] bg-leaf-dark px-6 text-[18px] text-paper hover:brightness-110">
-          {nextLabel} ▶
-        </button>
+        </Button>
+        <Button onClick={onNext}>{nextLabel} ▶</Button>
       </div>
     </>
   );

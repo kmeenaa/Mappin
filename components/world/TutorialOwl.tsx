@@ -29,7 +29,7 @@ export function TutorialOwl({ size, fallback }: TutorialOwlProps) {
         target={[0, screenHeight(size / 2 - 4, OWL_TILT), 0]}
       >
         <Idle>
-          <Model url="/models/owl.glb" at={ORIGIN} size={{ height: size - 12 }} />
+          <Model url="/models/owl.glb" at={ORIGIN} size={{ height: size - 12 }} shadow={false} />
         </Idle>
       </WorldCanvas>
     </div>

@@ -198,7 +198,7 @@ describe("httpApi", () => {
     };
     const quiz = await api.getQuiz("31");
     expect(quiz).toMatchObject({ id: "31", sessionId: "21", lessonId: "lesson-2-1", roundNo: 1, followup: "41" });
-    expect(quiz.items[0]).toMatchObject({ itemId: "41", choices: undefined, result: { state: "unknown", reExplainsLeft: 2, mark: null } });
+    expect(quiz.items[0]).toMatchObject({ itemId: "41", choices: undefined, result: { state: "unknown", reExplainsLeft: 2 } });
   });
 
   it("객관식 정답은 번호가 아니라 보기 글로, 나머지 정답은 그대로 보여준다", async () => {

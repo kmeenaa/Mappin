@@ -7,11 +7,22 @@ export const copy = {
     backPrev: "이전",
   },
 
+  // 오프닝(A0). 교장선생님과 학생의 말은 content/guide.ts에 있다.
+  opening: {
+    skip: "건너뛰기",
+    next: "다음",
+    becomeTeacher: "선생님 되기",
+    withGuardian: "보호자와 함께 가입해요",
+    letterHint: "편지를 눌러 열어 보세요",
+    letterOpenLabel: "편지 열기",
+    guideTag: "교장선생님",
+    studentTag: "???",
+    sugar: "설탕",
+  },
+
   start: {
     serviceName: "Mappin",
-    tagline: "내가 가르친 만큼 자라는 과학 선생님 놀이",
-    newHere: "처음 왔어요",
-    newHereHint: "보호자와 함께 해요",
+    newHere: "회원가입",
     guardianLogin: "보호자 로그인",
     childLogin: "아이 로그인",
     login: "로그인",
@@ -84,7 +95,7 @@ export const copy = {
     nicknamePlaceholder: "1~8자",
     nicknameHint: "실제 이름은 쓰지 않아도 돼요. 친구에게 보일 수 있어요 (1~8자)",
     gradeOnly: "지금은 5학년만 고를 수 있어요",
-    teacherLabel: "선생님 모습",
+    teacherLabel: "내 캐릭터 고르기",
     teacherOption: (n: number) => `선생님 ${n}`,
     teacherSoon: "준비 중",
     gradeLabel: (g: number) => `${g}학년`,
@@ -93,25 +104,33 @@ export const copy = {
     next: "완료",
     errors: {
       nicknameRequired: "별명을 1~8자로 써주세요",
-      teacherRequired: "선생님 모습을 골라 주세요",
+      teacherRequired: "내 캐릭터를 골라 주세요",
     },
   },
 
-  // B0. 홈 (docs/screens.md B0). 과학 섬 지도와 오늘 할 일 카드.
+  // B0. 홈 (docs/screens.md B0). 숲속 마을 지도와 오늘 할 일 카드.
   homeB0: {
+    toForest: "숲으로",
     start: "시작",
     plan: "학습계획표",
     mypage: "마이페이지",
     subjectTabs: { science: "과학", social: "사회", math: "수학", history: "역사" } as Record<string, string>,
     lockedSubject: "곧 열려요",
     semesterToggle: { first: "5-1", second: "5-2" },
-    enterUnit: "들어가기",
     lockedTab: (name: string) => name,
     subjectPreparing: (name: string) => `${name}은 준비중이에요`,
-    lockedIsland: (name: string) => `${name} 섬`,
-    zoneChip: (order: number, title: string) => `${order}  ${title}`,
-    zoneChipPreparing: (order: number, title: string) => `${order}  ${title} · 준비 중`,
-    bloomedLessons: (bloomed: number, total: number) => `꽃이 핀 차시 ${bloomed}/${total}`,
+    grownTodayTitle: "오늘 자란 나무",
+    loading: "마을을 불러오고 있어요",
+    teacherAria: "선생님",
+    zoomBack: "마을로 돌아가기",
+    boardAria: "게시판",
+    garden: {
+      aria: "화단",
+      waterButton: "물 주기",
+      later: "나중에",
+      growing: "꽃이 자라고 있어요",
+      bloomedOn: (dates: string[]) => `꽃이 핀 날 ${dates.join(", ")}`,
+    },
     todayTitle: "오늘 할 일",
     taskChip: {
       resume: "이어서",
@@ -135,37 +154,75 @@ export const copy = {
     },
   },
 
-  // B1. 단원 지도 (docs/screens.md B1).
+  // 나무 단계 이름 (홈의 오늘 자란 나무)
   unitMap: {
-    backToIsland: "과학 섬",
-    flowerGuide: "꽃 단계 안내",
-    bloomLabels: { none: "빈 흙", sprout: "새싹", bud: "봉오리", half: "반쯤 핀 꽃", full: "활짝 핀 꽃" } as Record<string, string>,
-    startLesson: "수업 시작",
-    continueLesson: "이어서 하기",
-    takeQuiz: "쪽지시험 보기",
-    viewBoard: "지난 판서 보기",
-    retryPractice: "다시 보기",
-    practiceNode: "튜토리얼",
-    practiceDone: "튜토리얼 완료",
-    nextQuizDate: (date: string) => `다음 쪽지시험: ${date}`,
-    legendLabels: { none: "빈 흙", sprout: "새싹", bud: "봉오리", half: "반쯤", full: "활짝" } as Record<string, string>,
-    bloomCount: (bloomed: number) => `꽃 ${bloomed}`,
-    todayBadge: "오늘 수업",
+    treeLabels: { none: "빈 땅", sprout: "새싹", sapling: "묘목", grown: "자란 나무", fruit: "열매 나무" } as Record<string, string>,
+  },
+
+  // 개발자 모드 (테스트용, 개발 서버에서만 보임)
+  dev: {
+    button: "개발자",
+    title: "개발자 모드",
+    teacher: "선생님 모습",
+    student: "학생",
+    studentNone: "아직 안 고름",
+    days: "날짜 건너뛰기",
+    daysNote: "누르면 화면을 새로 불러요",
+    reset: "처음부터 다시 시작",
+    resetNote: "저장된 데이터를 모두 지우고 시작 화면으로 가요",
+    close: "닫기",
+  },
+
+  // B1. 숲 (docs/screens.md B1)
+  forest: {
+    loading: "숲을 불러오고 있어요",
+    studentToday: (lesson: string) => `선생님! 오늘은 ${lesson}이에요!`,
+    backToSchool: "학교",
+    entrance: "숲속 학교 숲",
+    lockedUnit: "아직 열리지 않은 빈 땅이에요",
+    lockedUnitName: (order: number, title: string) => `${order}. ${title}`,
+    unitLabel: (semester: string, order: number) => `${semester} · ${order}단원`,
+    replayTutorial: "튜토리얼 다시 보기",
     lessonTitle: (order: number, name: string) => `${order}차시 · ${name}`,
-    question: (text: string) => `오늘의 질문: ${text}`,
-    studentGreeting: "선생님! 오늘은 뭐 배워요?",
+    question: (text: string) => text,
+    nextQuizDate: (date: string) => `다음 쪽지시험 · ${date}`,
+    close: "닫기",
+    startLesson: "수업 시작",
+    viewBoard: "지난 판서 보기",
+    spotAria: (order: number, name: string, stage: string) => `${order}차시 ${name}, ${stage}`,
+    treeLabels: { none: "아직 안 배웠어요", sprout: "새싹", sapling: "묘목", grown: "자란 나무", fruit: "열매 나무" } as Record<string, string>,
+    sheetAria: "차시 정보",
+  },
+
+  // B5. 편지 (docs/screens.md B5)
+  letters: {
+    home: "홈으로",
+    title: "받은 편지",
+    close: "닫기",
+    later: "나중에",
+    empty: "편지가 오면 여기에 모여요",
+    envelopeAria: "편지 봉투",
+    paperFrom: (from: string) => `${from}에게서`,
+    back: "마이페이지",
   },
 
   // B8. 마이페이지 (docs/screens.md B8).
   mypage: {
     title: (nickname: string) => `${nickname} 선생님`,
     back: "홈",
-    gradeChip: "5학년 · 과학 섬",
+    gradeChip: "5학년 · 숲속 마을",
     nicknameLabel: "닉네임",
     nicknameHint: "1~8자. 바꾸면 모든 화면에 바로 보여요",
     save: "저장",
     saved: "저장했어요",
     pastBoards: "지난 판서",
+    letters: "받은 편지",
+    studentSection: "내 학생",
+    studentNameLabel: "학생 이름",
+    studentNameHint: "1~8자. 동물은 바꿀 수 없어요",
+    studentNameEmpty: "학생 이름을 적어 주세요",
+    studentNameRejected: "이 이름은 쓸 수 없어요. 다른 이름을 지어 주세요",
+    saveFailed: "저장하지 못했어요. 다시 눌러 주세요",
   },
 
   login: {
@@ -289,7 +346,7 @@ export const copy = {
 
   welcome: {
     pages: [
-      "과학 섬 학교에 온 걸 환영해요!\n오늘부터 이 학교의 선생님이에요.",
+      "숲속 학교에 온 걸 환영해요!\n오늘부터 이 학교의 선생님이에요.",
       "학생은 사람이 아니라 AI예요. 선생님이 가르친 것만 알고, 시간이 지나면 잊어버리기도 해요",
       "쓰고 말한 것은 학생이 배우는 데 쓰여요. 이름이나 전화번호는 말하지 않아도 돼요",
     ],
@@ -298,8 +355,19 @@ export const copy = {
     start: "좋아요, 시작할래요",
   },
 
+  // 학생 고르기 (docs/screens.md A10). 동물 이름 말고 설명 문장은 붙이지 않는다.
+  studentNew: {
+    nameLabel: "이름",
+    confirm: "이 친구로 할래요",
+    saving: "저장하는 중이에요",
+    nameEmpty: "이름을 적어 주세요",
+    nameRejected: "이 이름은 쓸 수 없어요. 다른 이름을 지어 주세요",
+    saveFailed: "저장하지 못했어요. 다시 눌러 주세요",
+  },
+
   // 튜토리얼 (docs/screens.md A9). 교장선생님이 시연하고 아이는 "다음"으로 넘긴다.
   tutorial: {
+    studentHello: "선생님, 안녕하세요!",
     skip: "건너뛰기",
     replay: "다시 보기",
     next: "다음",
@@ -310,14 +378,13 @@ export const copy = {
     guideCaption: "교장선생님",
     progressBadge: "튜토리얼",
     phases: ["시작", "노트", "칠판", "설명", "마무리"],
-    studentHello: "선생님, 안녕하세요!",
     studentRule: "학생은 선생님이 가르쳐 준 것만 알 수 있어요",
     flow: [
       { title: "선생님 노트", caption: "가르칠 낱말을 카드로" },
       { title: "칠판", caption: "카드를 잇고 묶어 판서" },
       { title: "설명하기", caption: "학생에게 말로 설명" },
-      { title: "확인 문제", caption: "학생이 풀고 선생님이 채점" },
-      { title: "새싹", caption: "쪽지시험마다 꽃으로" },
+      { title: "확인 문제", caption: "학생이 문제를 풀어요" },
+      { title: "나무 새싹", caption: "수업을 마치면 단원 숲에 돋아요" },
     ],
     board: {
       emptyLineNotice: "선 위를 비우면 학생은 이어진 것만 알고, 어떤 사이인지는 몰라요",
@@ -421,7 +488,7 @@ export const copy = {
     roundPassed: (round: number) => `${round}회차 통과`,
     roundToday: (round: number) => `${round}회차 오늘`,
     roundOn: (round: number, date: string) => `${round}회차 ${date}`,
-    bloomLabels: { none: "아직 안 함", sprout: "새싹", bud: "봉오리", half: "반쯤 핀 꽃", full: "활짝 핀 꽃" } as Record<string, string>,
+    treeLabels: { none: "아직 안 함", sprout: "새싹", sapling: "묘목", grown: "자란 나무", fruit: "열매 나무" } as Record<string, string>,
     tray: { lessons: "가르칠 차시", overdue: "밀린 쪽지시험", rest: "쉬는 날" },
     overdueChip: (lessonLabel: string, round: number) => `${lessonLabel} · ${round}회차 (미뤄 둔 쪽지시험)`,
     restChip: "쉬는 날",
@@ -458,12 +525,12 @@ export const copy = {
     backToList: "지난 판서",
     lastEdited: (label: string) => `마지막으로 고친 날 ${label}`,
     today: "오늘",
-    bloomChip: {
+    treeChip: {
       none: "수업 완료",
       sprout: "새싹",
-      bud: "봉오리",
-      half: "반쯤 핀 꽃",
-      full: "활짝 핀 꽃",
+      sapling: "묘목",
+      grown: "자란 나무",
+      fruit: "열매 나무",
     } as Record<string, string>,
   },
 
@@ -507,7 +574,6 @@ export const copy = {
     needMore: (remaining: number) => `카드를 ${remaining}개만 더 써볼까요?`,
     next: "판서하러 가기",
     tabNote: "노트",
-    tabPastBoard: "지난 판서",
     todayQuestionLabel: "오늘의 질문",
     minCardsBadge: "카드 3개 이상",
     duplicate: {
@@ -538,6 +604,7 @@ export const copy = {
       link: "잇기",
       erase: "지우기",
       undo: "되돌리기",
+      redo: "다시 하기",
       fitView: "전체 보기",
       zoomIn: "확대",
       zoomOut: "축소",
@@ -600,7 +667,6 @@ export const copy = {
     skipConfirmYes: "응, 넘어갈래",
     skipConfirmNo: "더 알려줄래",
     next: "설명 완료",
-    readOnlyChip: "고칠 수 없는 판서",
     teacherTag: "나 (선생님)", // 아이 별명을 못 읽었을 때만 쓴다
     studentTag: "학생",
     editUtterance: "내가 한 말 고치기",
@@ -631,7 +697,7 @@ export const copy = {
     toGrading: "채점하러 가기",
     gradingArrived: "채점 결과가 도착했어요",
     gradingNotice: (wrong: number) => `채점 결과가 도착했어요. 학생이 헷갈린 문제 ${wrong}개를 다시 설명해 주세요`,
-    goReteach: "다시 설명하러 가기",
+    goReteach: "내 학생 도와주기",
     studentSays: (line: string) => `학생: ${line}`,
     result: {
       correct: "맞았어요!",
@@ -688,15 +754,14 @@ export const copy = {
   check: {
     title: "확인 문제",
     questionLabel: (n: number) => `${n}번 문제`,
-    markPrompt: "이 답, 맞았을까요?",
-    markO: "O (맞았어요)",
-    markX: "X (아니에요)",
     explainPrompt: "다시 알려주세요",
     hint: "힌트",
     next: "다음 문제",
     finishCheck: "수업 마치기",
     explainDisabledReason: "설명하거나 판서를 고치면 넘어갈 수 있어요",
     counter: (n: number, total: number) => `확인 문제 ${n}/${total}`,
+    verdictCorrect: "맞았어요!",
+    verdictWrong: "틀렸어요",
     studentAnswerLabel: "학생의 답",
     studentWrongLine: "제가 틀렸나요? 다시 알려주세요!",
     studentAckLine: "알겠어요! 다음 문제로 가요.",

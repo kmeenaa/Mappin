@@ -64,7 +64,7 @@ export function TutorialBoard({ lesson, view, children }: TutorialBoardProps) {
         />
       </BoardFrame>
 
-      <Toolbar mode={view.mode} onModeChange={noop} onUndo={noop} canUndo={false} onFitView={noop} onZoomIn={noop} onZoomOut={noop} onZoomReset={noop} hideViewControls />
+      <Toolbar mode={view.mode} onModeChange={noop} onUndo={noop} canUndo={false} onRedo={noop} canRedo={false} onFitView={noop} onZoomIn={noop} onZoomOut={noop} onZoomReset={noop} hideViewControls />
 
       {children}
 
