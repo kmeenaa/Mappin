@@ -882,6 +882,7 @@ export type Box = {
 };
 export type Line = {
   id: string; from: string; to: string; label: string | null;
+  direction?: 'forward' | 'backward' | 'both'; // 화살표 방향. 없으면 forward
 };
 export type Board = {
   cards: Card[]; boxes: Box[]; lines: Line[];
@@ -931,7 +932,7 @@ export type QuizResult = {
   aiLine: string | null;
   canReExplain: boolean;
   reExplainsLeft: number;
-  correctAnswer: string | null; // 틀린 문항: 다시 설명 완료 후 또는 시험 끝난 뒤 공개
+  correctAnswer: string | null; // 틀린 문항: 다시 설명 완료 후 또는 시험 끝난 뒤 공개. 객관식은 lib/api가 번호를 보기 글로 바꿈
   answerReason: string | null;
 };
 
@@ -1028,20 +1029,22 @@ export type HomeTask =
   "cards": [{"id": "c1", "text": "광합성", "memo": null, "x": 100, "y": 200, "placed": true},
             {"id": "c4", "text": "엽록체", "memo": null, "x": 0, "y": 0, "placed": false}],
   "boxes": [{"id": "b1", "name": "식물", "card_ids": ["c1", "c2"], "x": 80, "y": 180, "w": 300, "h": 150}],
-  "lines": [{"id": "l1", "from": "c1", "to": "c3", "label": "필요"}]
+  "lines": [{"id": "l1", "from": "c1", "to": "c3", "label": "필요", "direction": "forward"}]
 }
 ```
 
-React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. C1에서는 카드만 `placed: false`로 보내고, `boxes`와 `lines`는 빈 배열. 필드 이름은 API에서 `snake_case`, 프론트 타입에서 `camelCase`.
+선의 `direction`은 `forward`(from → to)나 `both`(양쪽)이고, 안 보내면 `forward`. 반대 방향 화살표는 `from`과 `to`를 바꿔 보냄(`lib/api`가 바꿈).
+
+React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. 필드 이름은 API에서 `snake_case`, 프론트 타입에서 `camelCase`.
 
 - `result.state`는 `correct`, `confused`, `unknown`, `wrong`, `forgotten` 중 하나
 - `result.aiLine`은 고정 문장(예: "배웠는데 헷갈려요"). 해당 없으면 `null`
-- **기본 문제** (`kind: "basic"`): `result`가 처음부터 있음(시스템 채점). 3문항
+- **기본 문제** (`kind: "basic"`): 서버가 채점하므로 시작 응답에 `result`가 처음부터 있음. 3문항
 - **쪽지시험** (`kind: "quiz"`): `result`가 처음부터 있음. 5문항
 - 쪽지시험 시작(`POST /quizzes/{id}/start`)은 LLM을 여러 번 호출하여 약 10초 소요. 프론트에서 대기 애니메이션 필요. 기본 문제 시작은 빠름
-- 되묻기(`followup`)는 5문항 모두 맞았을 때만 발생
+- 되묻기(`followup`)는 쪽지시험의 5문항을 처음부터 모두 맞았을 때만 발생. `POST /quizzes/{id}/finish`를 부른 뒤에 정해지고, 답도 끝난 뒤에 보냄
 - 힌트는 문항별 최대 2단계. 1단계=판서 다시 보기, 2단계=개념 설명. `can_hint`가 `true`일 때만 버튼 표시
-- 객관식 `choices`는 `{"1": "…", "2": "…", …}` 형태. 답과 정답도 `"3"` 같은 번호. 모르면 `"모르겠어요"`
+- 객관식 `choices`는 `{"1": "…", "2": "…", …}` 형태. 서버가 보내는 답과 정답도 `"3"` 같은 번호. 모르면 `"모르겠어요"`
 
 ### 8-2. API
 
@@ -1052,28 +1055,32 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. C1에서는 �
 | 메서드 | 주소 | 설명 |
 | --- | --- | --- |
 | POST | /students | 학생 만들기 (임시) |
-| GET | /students/{id}/home | 오늘 날짜, 차시 목록, `due_quizzes`(기본 문제 포함) |
+| GET | /students/{id}/home | 오늘 날짜, 차시 목록, `due_quizzes`(오늘 볼 수 있는 시험. 기본 문제 포함) |
+| GET | /students/{id}/quizzes | 이 학생의 모든 시험. 아직 볼 날이 안 된 시험과 끝난 시험도 포함 |
 | GET | /lessons/{lesson\_id} | 오늘의 질문, 떠올리기 질문 |
 | POST | /sessions | 수업 시작 |
 | GET | /sessions/{id} | 수업 이어 하기 (응답에 `coverage` 포함) |
-| PUT | /sessions/{id}/board | 노트 카드와 판서 저장 → 응답에 `version`, `changed`, `coverage`. C1에서도 씀 |
-| POST | /stt | 음성→텍스트 (백엔드: 아직 필요함. 쓰임은 추후 정함) |
-| POST | /lessons/{lesson\_id}/stt-correct | 음성 인식이 들은 글을 보정. 요청 `{text, hints, session_id}`, 응답 `{text, changes}` |
-| POST | /sessions/{id}/explanations | 설명 저장 (coverage.passed가 false면 409. 화면에서는 C2에서 이미 막으므로 안전장치) |
+| PUT | /sessions/{id}/board | 판서 저장 → 응답에 `version`, `changed`, `coverage` |
+| POST | /lessons/{lesson\_id}/stt | 녹음 → 글. 잘못 들린 핵심 단어까지 고쳐서 돌려줌. 요청은 multipart `audio`(파일, 10MB까지) + `words`, 응답 `{raw_text, text, changes}`. 음성은 저장하지 않음 |
+| POST | /lessons/{lesson\_id}/stt-correct | 다른 곳에서 받아 적은 글만 보정할 때. 요청 `{text, words}`, 응답 `{text, changes}`. `/stt`를 쓰면 부를 필요 없음 |
+| POST | /sessions/{id}/explanations | 설명 저장 (coverage.passed가 false이거나 끝난 수업이면 409). 응답에 `id`. 질문받기(C4)의 답이면 `line_id`도 보냄 |
+| PUT | /sessions/{id}/explanations/{explanation\_id} | 보낸 설명 고치기 (연필). 본문은 저장할 때와 같음. 끝난 수업이면 409 |
 | POST | /sessions/{id}/finish | 수업 끝 → `basic_quiz`(0회차) + `quiz`(1회차) 생성 |
 | GET | /quizzes/{id} | 시험 조회 |
-| POST | /quizzes/{id}/start | 시험 시작. 쪽지시험은 ~10초, 기본 문제는 빠름 |
+| POST | /quizzes/{id}/start | 시험 시작. 서버가 채점까지 해서 `result`를 함께 보냄. 쪽지시험은 ~10초, 기본 문제는 빠름 |
 | POST | /quiz-items/{id}/hints | 힌트 (요청에 `step: 1\|2` 필수. 문항별 최대 2단계) |
 | POST | /quiz-items/{id}/re-explain | 다시 설명 (문항당 최대 2번) |
-| POST | /quizzes/{id}/finish | 시험 끝 (언제든) |
-| POST | /quizzes/{id}/followup | 되묻기 답 저장 |
+| POST | /quizzes/{id}/finish | 시험 끝. 시작한 시험은 언제든 끝낼 수 있음. 응답에 `passed`, `followup`, `next_quiz` |
+| POST | /quizzes/{id}/followup | 되묻기 답 저장 (시험을 끝낸 뒤, 한 번만) |
+| POST | /quizzes/{id}/skip | 건너뛰기 (볼 날이 되었고 시작하지 않은 시험만) |
+| POST | /quizzes/{id}/postpone | 다음에 풀기. 요청 `{due_date}`. 오늘보다 뒤, 다음 회차보다 앞이어야 함 |
 | POST | /dev/students/{id}/skip-days | 팀 전용: 날짜 건너뛰기 |
 
-**음성으로 설명하고 아이가 고친 뒤 보내는 방법** (백엔드 확정, 서버에 구현 예정)
+**음성으로 설명하고 아이가 고친 뒤 보내는 방법** (서버에 구현됨)
 
 글을 고치는 동안에는 서버에 아무것도 보내지 않고, 아이가 "보내기"를 누를 때 한 번만 보냄.
 
-1. 브라우저의 음성 인식이 들은 글을 `POST /lessons/{lesson_id}/stt-correct`로 보냄. 요청 `{ "text": "혀랙이 현관을 타고 가", "hints": ["혈액", "혈관"] }`. `hints`에는 **아이가 쓴 카드와 상자의 말만** 넣음(3-6). 판서를 서버가 읽을 수 있으면 `hints` 대신 `session_id`를 보내도 됨. 응답 `{ "text": "혈액이 혈관을 타고 가", "changes": [...] }`
+1. 녹음한 파일을 `POST /lessons/{lesson_id}/stt`로 보냄(multipart). `audio`에 녹음 파일(webm, mp4, m4a, ogg, wav, mp3), `words`에 **아이가 쓴 카드와 상자의 말만** 넣음(3-6). `words`는 단어마다 한 칸씩 보내거나 쉼표로 이어 한 칸에 보냄. 판서에 쓴 핵심 단어로만 고침. 응답 `{ "raw_text": "혀랙이 현관을 타고 가", "text": "혈액이 혈관을 타고 가", "changes": [{ "heard": "혀랙", "word": "혈액", "start": 0, "end": 2 }, { "heard": "현관", "word": "혈관", "start": 4, "end": 6 }] }`. `start`와 `end`는 고친 글(`text`)에서의 자리이고 `end`는 포함하지 않음
 2. 응답의 `text`를 수정할 수 있는 글상자에 넣어 보여줌. 아이는 화면 안에서 직접 고침
 3. "보내기"를 누르면 상황에 맞는 API로 보냄
 
@@ -1094,12 +1101,13 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. C1에서는 �
 }
 ```
 
-- `raw_text`: 음성 인식이 들은 그대로, `corrected_text`: 보정 API가 돌려준 `text`, `final_text`: 아이가 고쳐 보낸 최종 글(안 고쳤으면 `corrected_text`와 같음). 판정은 `final_text`로 함
+- `raw_text`: 음성 API가 돌려준 `raw_text`, `corrected_text`: 음성 API가 돌려준 `text`, `final_text`: 아이가 고쳐 보낸 최종 글(안 고쳤으면 `corrected_text`와 같음). 판정은 `final_text`로 함
 - `input_type`이 `"voice"`인데 `raw_text`가 없으면 422. 글로 직접 썼으면 `{ "input_type": "text", "final_text": "…" }`만 보냄
-- 보정 요청은 5초 안에 답이 없거나 실패하면 보정 없이 들은 그대로 보여주고 계속 진행함(수업을 막지 않음)
+- 음성 요청이 실패하면 서버가 보낸 `detail`을 보여주고 글로 쓰게 함(수업을 막지 않음)
 - 음성인데 들은 글(`raw_text`)이 비어 있으면 서버가 422로 거절하므로 글로 쓴 것(`text`)으로 보냄. 프론트는 `lib/api`에서 이 모양으로 바꿔 보냄. 화면 코드의 `rawText`, `correctedText`, `confirmedText`는 각각 `raw_text`, `corrected_text`, `final_text`에 대응
 - **고치는 때는 두 번:** 보내기 전(확인 단계)과 보낸 뒤(연필). 확인 단계에서 고치기는 세 곳(설명, 다시 설명, 되묻기 답) 모두 그대로 둠. **보낸 뒤 연필은 수업 중 설명(C3)에만 둠.** 다시 설명은 보내자마자 판정과 AI 학생의 답이 나오므로 보낸 뒤 고치면 화면의 결과와 저장된 설명이 어긋남. 되묻기 답은 덮어쓰는 API가 없고 중요한 기록이 아니므로 단순하게 보내기 전에만 고침. 수업 설명은 판정이 쪽지시험 때라 고쳐도 꼬이지 않음
-- **추후 확정:** `changes` 항목의 모양, 수업 설명을 고치는 덮어쓰기 API(`PUT`, 주소와 본문)와 `POST /explanations` 응답에 만들어진 말의 `id`가 들어오는지(지금 화면은 같은 `id`로 다시 보내는 방식이라 서버에서는 설명이 중복으로 쌓임), C4(질문받기)의 답을 보낼 API(지금은 `POST /explanations`로 가서 수업 설명으로 저장될 수 있음), `re-explain` 응답이 문항(`QuizItem`)인지, 보정 요청의 횟수 제한 오류 문장
+- `POST /explanations` 응답의 `id`를 적어 두었다가, 보낸 말을 고칠 때 `PUT /sessions/{id}/explanations/{explanation_id}`에 씀(`lib/api`가 처리). `re-explain` 응답은 문항(`QuizItem`)
+- **추후 확정:** 음성 요청의 횟수 제한 오류 문장
 
 **백엔드와 협의할 API** (주소는 제안)
 
@@ -1112,7 +1120,7 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. C1에서는 �
   - 비밀번호 정하기 `PUT /children/{id}/pin` (숫자 4자리), 확인 `POST /children/{id}/pin/verify` → `{ok}`
   - 연결 코드 만들기 `POST /children/{id}/connect-code` → `{code, expires_at}` (6자리, 10분, 한 번만)
   - 연결하기 `POST /connect` (`{code}`) → 그 아이. 코드가 틀리거나 지났으면 같은 오류 문장
-- 판서 고치기(C5, D4의 1회차): 고친 판서를 새 버전으로 저장하고, 이후 쪽지시험이 새 버전을 기준으로 하는지 확인
+- 판서 고치기(C5, D4의 1회차): `PUT /sessions/{id}/board`로 저장하면 새 버전이 되고, 다시 설명과 이후 시험은 마지막 판서를 기준으로 판정함. 단, 잊은 문항의 다시 설명은 새로 한 설명만 봄 (백엔드 확정)
 
 **오류 형식**
 
@@ -1124,11 +1132,17 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. C1에서는 �
 
 | API | 코드 | 언제 | detail 예 |
 | --- | --- | --- | --- |
-| `POST /sessions/{id}/explanations` | 409 | 수업 준비 바가 등불 선 아래 | 교과서를 다시 살펴보고 낱말을 더 써 볼까요? (개수는 쓰지 않음. 백엔드 문구 변경 필요) |
-| `POST /quiz-items/{id}/hints` | 409 | 맞힌 문항 | 힌트는 AI 학생이 맞히지 못한 문항을 다시 설명할 때 볼 수 있어요 |
-| `POST /quiz-items/{id}/hints` | 409 | 1단계를 안 보고 2단계를 부름 | 먼저 1단계 힌트를 봐 주세요 |
+| `POST /sessions/{id}/explanations` | 409 | 핵심 단어를 90% 못 채움 | 교과서에서 중요한 낱말을 N개 더 찾아 카드로 써 볼까? |
+| `POST /sessions/{id}/explanations` | 409 | 이미 끝난 수업 | 이미 끝난 수업입니다. |
+| `POST /lessons/{id}/stt` | 413, 415, 422, 503 | 녹음이 너무 김, 받을 수 없는 형식, 비었거나 안 들림, 음성 인식 실패 | 잘 안 들렸어요. 다시 말해 줄래? |
+| `POST /quiz-items/{id}/hints` | 409 | 맞힌 문항 | 힌트는 AI 학생이 맞히지 못한 문항을 다시 설명할 때 볼 수 있어요. |
+| `POST /quiz-items/{id}/hints` | 409 | 1단계를 안 보고 2단계를 부름 | 먼저 1단계 힌트(판서 다시 보기)를 봐 주세요. |
 | `POST /quiz-items/{id}/hints` | 409 | 개념 설명이 없는 문항의 2단계 | 이 문항은 개념 설명이 아직 준비되지 않았어요 |
-| `POST /quizzes/{id}/start` | 409 | 차시에 기본 문제가 없음 | 이 차시에는 기본 문제가 없습니다 |
+| `POST /quiz-items/{id}/re-explain` | 409 | 이미 맞힌 문항, 또는 2번을 다 씀 | 다시 설명은 문항마다 2번까지 할 수 있어요. |
+| `POST /quizzes/{id}/finish` | 409 | 아직 시작하지 않은 시험 | 아직 시작하지 않은 쪽지시험입니다. |
+| `POST /quizzes/{id}/postpone` | 409 | 다음 회차 날짜와 같거나 뒤로 미룸 | 다음 회차(2026-12-31) 전 날짜로만 옮길 수 있어요. |
+| `POST /quizzes/{id}/start` | 409 | 아직 볼 날이 안 됨 | 2026-12-31부터 볼 수 있는 쪽지시험입니다. |
+| `POST /quizzes/{id}/start` | 409 | 차시에 기본 문제가 없음 | 이 차시에는 기본 문제가 없습니다. |
 
 교장선생님의 문장은 `content/copy.ts`에서 고르고, AI 학생의 말(`ai_line`)은 백엔드가 고정 문장으로 보냄.
 
@@ -1263,7 +1277,7 @@ docs/screens.md의 1, 3, 8장과 C2를 읽고 C2 화면만 구현해줘.
 
 ### 9-4. 백엔드를 연결할 때 확인할 것
 
-서버 주소: `https://mappin-api-xe0p.onrender.com` (`/docs`에서 API 문서 확인 가능). Render 무료 요금제, 15분 미사용 시 슬립, 첫 요청 최대 50초. 프론트 주소를 CORS에 추가해야 함 (현재 `http://localhost:5173`만 허용).
+서버 주소: `https://mappin-api-xe0p.onrender.com` (`/docs`에서 API 문서 확인 가능). Render 무료 요금제 — 15분 미사용 시 슬립, 첫 요청 최대 50초. 프론트 주소를 CORS에 추가해야 함 (현재 `http://localhost:3000`과 `http://localhost:5173` 허용).
 
 - [ ] 모든 요청에서 이 보호자의 아이와 수업이 맞는지 서버가 확인
 - [ ] 필수 동의가 없으면 아이의 자료를 저장하지 않음

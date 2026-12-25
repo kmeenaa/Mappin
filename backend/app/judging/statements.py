@@ -1,6 +1,6 @@
 """판서와 설명을 찾는 LLM이 읽을 문장 목록으로 바꿉니다.
 
-판서 → "벼 -먹혀요-> 메뚜기", "벼 카드는 생산자 상자에 있음", "벼: 햇빛으로 양분을 만들어"
+판서 → "벼 -먹혀요-> 메뚜기", 양쪽 화살표는 "뼈 <-도와요-> 근육", "벼 카드는 생산자 상자에 있음", "벼: 햇빛으로 양분을 만들어"
 설명 → 아이가 보낸 글 그대로
 
 문장은 아이가 말한 순서(오래된 것부터)로 놓습니다. 같은 내용을 다르게 말하면 나중 말이 이기기 때문입니다.
@@ -37,7 +37,8 @@ def board_texts(board: dict) -> list[str]:
     texts: list[str] = []
     for line in board.get("lines", []):
         label = (line.get("label") or "").strip()
-        arrow = f" -{label}-> " if label else " -> "
+        start = "<-" if line.get("direction") == "both" else "-"
+        arrow = f" {start}{label}-> " if label else f" {start}> "
         texts.append(f"{name(line['from'])}{arrow}{name(line['to'])}")
     for box in boxes.values():
         box_name = (box.get("name") or "").strip()

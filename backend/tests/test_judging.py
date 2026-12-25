@@ -243,6 +243,14 @@ def test_board_texts():
     ]
 
 
+def test_two_way_line_is_told_apart():
+    both = {**BOARD, "lines": [{**line, "direction": "both"} for line in BOARD["lines"]]}
+    assert board_texts(both)[:2] == ["벼 <-먹혀요-> 메뚜기", "생산자 <-> 메뚜기"]
+    # 화살표 모양이 달라도 인용은 찾습니다.
+    statements = board_statements([(both, T0)])
+    assert locate(_q("b1", "벼 -먹혀요-> 메뚜기"), statements) is not None
+
+
 def test_moving_a_card_keeps_when_a_line_was_drawn():
     moved = {**BOARD, "cards": [{**BOARD["cards"][0], "x": 50}, BOARD["cards"][1]]}
     statements = board_statements([(BOARD, T0), (moved, T0 + timedelta(minutes=5))])

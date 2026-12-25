@@ -1,363 +1,340 @@
+// 실제 백엔드에 연결한 API. 수업과 쪽지시험은 백엔드를 쓰고,
+// 백엔드에 아직 없는 것(가입, 로그인, 아이 프로필, 이번 주 계획, 동의)은 가짜 API를 그대로 쓴다.
+
+import { z } from "zod";
 import type { ApiClient } from "@/lib/api/client";
+import type { LessonPublic, Quiz, Session } from "@/lib/types";
+import { childIdOf, linkStudent, saveStep, stepOf, studentIdOf } from "@/lib/api/backend/links";
+import { toBackendBoard, toBoardSaveResult, toQuiz, toQuizItem, toQuizSummary, toSession } from "@/lib/api/backend/mappers";
+import { get, write } from "@/lib/api/backend/request";
 import {
-  apiErrorBodySchema,
-  boardSaveResultSchema,
-  childSchema,
-  consentStatusSchema,
-  finishSessionResultSchema,
-  homeTaskSchema,
+  boardSavedSchema,
+  explanationSchema,
   hintSchema,
-  lessonPublicSchema,
+  homeSchema,
+  lessonSchema,
+  quizFinishedSchema,
   quizItemSchema,
   quizSchema,
+  quizSummarySchema,
+  scheduledQuizSchema,
+  sessionDetailSchema,
+  sessionFinishedSchema,
   sessionSchema,
-  unitMapSchema,
-  forestSchema,
-  gardenSchema,
-  villageSchema,
-  letterSchema,
-  tutorialLessonSchema,
-  unitSummarySchema,
-  weekPlanSchema,
-} from "@/lib/api/contract";
-import { getOpeningSeenAt, markOpeningSeen } from "@/lib/api/device";
+  studentSchema,
+  type BackendHome,
+  type BackendLesson,
+  type BackendQuizSummary,
+} from "@/lib/api/backend/schemas";
+import { mockApi } from "@/lib/api/mock";
+import { mockCurrentChildId } from "@/lib/api/mock/auth";
+import { mockGetChild } from "@/lib/api/mock/children";
+import { mockSyncToday } from "@/lib/api/mock/clock";
+import { mockLessons } from "@/lib/api/mock/fixtures";
+import { mockGetUnitMap } from "@/lib/api/mock/unitMap";
+import { mockCreateWeekPlan, mockGetWeekPlan } from "@/lib/api/mock/weekPlan";
 import { toUtteranceBody } from "@/lib/api/utteranceBody";
-import { z } from "zod";
+import { computeHomeTask } from "@/lib/rules/homeStatus";
+import { lessonOrder } from "@/lib/rules/planView";
 
-const BASE_URL = "https://mappin-api-xe0p.onrender.com";
+const anything = z.unknown();
 
-async function request<T>(
-  path: string,
-  schema: { parse: (v: unknown) => T },
-  init?: RequestInit,
-): Promise<T> {
-  const url = path.startsWith("http") ? path : `${BASE_URL}${path}`;
-  const res = await fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(60000) });
-  const body: unknown = await res.json();
-  if (!res.ok) {
-    const { detail } = apiErrorBodySchema.parse(body);
-    throw new Error(detail);
+// --- 아이 ↔ 백엔드 학생 ---
+
+const creatingStudents = new Map<string, Promise<number>>();
+
+// 백엔드에는 로그인이 없으므로, 아이가 처음 쓸 때 학생을 하나 만들고 그 번호를 이 기기에 적어 둔다.
+function studentFor(childId: string): Promise<number> {
+  const linked = studentIdOf(childId);
+  if (linked !== null) return Promise.resolve(linked);
+  let creating = creatingStudents.get(childId);
+  if (!creating) {
+    const { nickname, grade } = mockGetChild(childId);
+    creating = write("POST", "/students", studentSchema, { nickname, grade })
+      .then(({ id }) => {
+        linkStudent(childId, id);
+        return id;
+      })
+      .finally(() => creatingStudents.delete(childId));
+    creatingStudents.set(childId, creating);
   }
-  return schema.parse(body);
+  return creating;
 }
 
-function jsonInit(method: string, body: unknown): RequestInit {
-  return {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
+function currentChild(): string {
+  const childId = mockCurrentChildId();
+  if (!childId) throw new Error("먼저 아이를 골라 주세요");
+  return childId;
+}
+
+async function readHome(childId: string): Promise<BackendHome> {
+  const home = await get(`/students/${await studentFor(childId)}/home`, homeSchema);
+  mockSyncToday(home.today);
+  return home;
+}
+
+async function readQuizzes(childId: string): Promise<BackendQuizSummary[]> {
+  return get(`/students/${await studentFor(childId)}/quizzes`, z.array(quizSummarySchema));
+}
+
+// --- 화면의 차시 ↔ 백엔드 차시 ---
+// id가 서로 달라서(lesson-2-1과 C2) 단원 이름과 차시 번호로 짝을 찾는다.
+
+type LessonKey = Pick<BackendLesson, "id" | "unit_name" | "lesson_no">;
+
+function isSameLesson(lesson: LessonPublic, other: LessonKey): boolean {
+  return lesson.unitTitle === other.unit_name && lessonOrder(lesson.title) === other.lesson_no;
+}
+
+function screenLessonId(other: LessonKey): string {
+  return mockLessons.find((lesson) => isSameLesson(lesson, other))?.id ?? other.id;
+}
+
+const lessonCache = new Map<string, Promise<BackendLesson>>();
+
+function readLesson(backendId: string): Promise<BackendLesson> {
+  let lesson = lessonCache.get(backendId);
+  if (!lesson) {
+    lesson = get(`/lessons/${encodeURIComponent(backendId)}`, lessonSchema);
+    lesson.catch(() => lessonCache.delete(backendId));
+    lessonCache.set(backendId, lesson);
+  }
+  return lesson;
+}
+
+async function screenLessonIdOf(backendId: string): Promise<string> {
+  return screenLessonId(await readLesson(backendId));
+}
+
+// --- 읽기 ---
+
+async function readSession(id: string): Promise<Session> {
+  const detail = await get(`/sessions/${encodeURIComponent(id)}`, sessionDetailSchema);
+  return toSession(detail, {
+    childId: childIdOf(detail.session.student_id),
+    lessonId: await screenLessonIdOf(detail.session.lesson_id),
+    step: stepOf(id),
+  });
+}
+
+async function readQuiz(id: string): Promise<Quiz> {
+  const quiz = await get(`/quizzes/${encodeURIComponent(id)}`, quizSchema);
+  return toQuiz(quiz, await screenLessonIdOf(quiz.lesson_id));
+}
+
+function toQuizSummaries(quizzes: BackendQuizSummary[]): Promise<Quiz[]> {
+  return Promise.all(quizzes.map(async (quiz) => toQuizSummary(quiz, await screenLessonIdOf(quiz.lesson_id))));
+}
+
+// 홈과 단원 지도는 어느 차시를 시작했고 끝냈는지만 본다. 수업을 하나씩 불러오지 않고 홈 응답으로 만든다.
+function sessionsFromHome(childId: string, home: BackendHome): Session[] {
+  return home.lessons.flatMap((lesson) =>
+    lesson.session_id === null
+      ? []
+      : [
+          {
+            id: String(lesson.session_id),
+            childId,
+            lessonId: screenLessonId(lesson),
+            step: "keywords" as const,
+            board: { cards: [], boxes: [], lines: [] },
+            coverage: null,
+            utterances: [],
+            stepTimes: [],
+            finishedAt: lesson.status === "done" ? home.today : null,
+          },
+        ],
+  );
+}
+
+function nextDay(date: string): string {
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
+// 화면이 만든 말의 id → 백엔드가 저장한 설명의 id. 보낸 말을 고칠 때(연필) 쓴다.
+const savedExplanations = new Map<string, string>();
+
+function savedExplanationId(utteranceId: string): string | null {
+  // 수업을 다시 불러온 뒤에는 말의 id가 백엔드의 번호 그대로다.
+  return savedExplanations.get(utteranceId) ?? (/^\d+$/.test(utteranceId) ? utteranceId : null);
 }
 
 export const httpApi: ApiClient = {
-  getChildren() {
-    return request(`/api/children`, { parse: (v) => (v as unknown[]).map((c) => childSchema.parse(c)) });
-  },
+  ...mockApi,
 
-  getUnits() {
-    return request("/units", { parse: (v) => (v as unknown[]).map((u) => unitSummarySchema.parse(u)) });
-  },
-
-  getLessons() {
-    return request(`/api/lessons`, { parse: (v) => (v as unknown[]).map((l) => lessonPublicSchema.parse(l)) });
-  },
-
-  getHomeTask(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/home`, homeTaskSchema);
-  },
-
-  async getHomeTasks(childId) {
-    // 서버는 아직 할 일을 한 가지만 준다. 최대 2개 규칙은 서버가 맞추면 여기서 배열로 받는다.
-    return [await request(`/students/${encodeURIComponent(childId)}/home`, homeTaskSchema)];
-  },
-
-  createSession(input) {
-    return request(`/sessions`, sessionSchema, jsonInit("POST", input));
-  },
-
-  getSession(id) {
-    return request(`/sessions/${encodeURIComponent(id)}`, sessionSchema);
-  },
-
-  saveBoard(sessionId, board) {
-    return request(`/sessions/${encodeURIComponent(sessionId)}/board`, boardSaveResultSchema, jsonInit("PUT", board));
-  },
-
-  setSessionStep(sessionId, step) {
-    return request(`/sessions/${encodeURIComponent(sessionId)}/step`, sessionSchema, jsonInit("POST", { step }));
-  },
-
-  saveUtterance(sessionId, utterance) {
-    return request(`/sessions/${encodeURIComponent(sessionId)}/explanations`, sessionSchema, jsonInit("POST", toUtteranceBody(utterance)));
-  },
-
-  finishSession(sessionId) {
-    return request(`/sessions/${encodeURIComponent(sessionId)}/finish`, finishSessionResultSchema, jsonInit("POST", {}));
-  },
-
-  getQuiz(id) {
-    return request(`/quizzes/${encodeURIComponent(id)}`, quizSchema);
-  },
-
-  getQuizzesForChild(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/quizzes`, {
-      parse: (v) => (v as unknown[]).map((q) => quizSchema.parse(q)),
-    });
-  },
-
-  startQuiz(quizId) {
-    return request(`/quizzes/${encodeURIComponent(quizId)}/start`, quizSchema, jsonInit("POST", {}));
-  },
-
-  requestHint(itemId, step) {
-    return request(
-      `/quiz-items/${encodeURIComponent(itemId)}/hints`,
-      { parse: (v) => ({ ...hintSchema.parse(v), hintsLeft: (v as { hints_left?: number }).hints_left ?? 0 }) },
-      jsonInit("POST", { step }),
+  async getLessons() {
+    const childId = mockCurrentChildId();
+    if (!childId) return mockLessons;
+    const { lessons } = await readHome(childId);
+    return Promise.all(
+      mockLessons.map(async (lesson) => {
+        const match = lessons.find((other) => isSameLesson(lesson, other));
+        if (!match) return lesson;
+        const { today_question, recall_questions } = await readLesson(match.id);
+        return { ...lesson, todayQuestion: today_question, recallQuestions: recall_questions };
+      }),
     );
   },
 
-  reExplainQuizItem(itemId, utterance) {
-    return request(`/quiz-items/${encodeURIComponent(itemId)}/re-explain`, quizItemSchema, jsonInit("POST", toUtteranceBody(utterance)));
+  async getHomeTask(childId) {
+    const home = await readHome(childId);
+    return computeHomeTask({
+      sessions: sessionsFromHome(childId, home),
+      quizzes: await toQuizSummaries(home.due_quizzes),
+      lessons: mockLessons,
+      weekPlan: mockGetWeekPlan(childId),
+      practiceDone: mockGetChild(childId).practiceDoneAt !== null,
+    });
   },
 
-  saveQuizBoard(quizId, board) {
-    return request(`/quizzes/${encodeURIComponent(quizId)}/board`, boardSaveResultSchema, jsonInit("PUT", board));
+  async getUnitMap(childId, unitId) {
+    const [home, quizzes] = await Promise.all([readHome(childId), readQuizzes(childId)]);
+    return mockGetUnitMap(childId, unitId, {
+      sessions: sessionsFromHome(childId, home),
+      // 건너뛴 시험으로는 꽃이 자라지 않는다
+      quizzes: await toQuizSummaries(quizzes.filter((quiz) => quiz.status !== "skipped")),
+      practiceDone: mockGetChild(childId).practiceDoneAt !== null,
+    });
   },
 
-  skipQuiz(quizId) {
-    return request(`/quizzes/${encodeURIComponent(quizId)}/skip`, quizSchema, jsonInit("POST", {}));
+  // --- 수업 ---
+
+  async getSessionsForChild(childId) {
+    const { lessons } = await readHome(childId);
+    const ids = lessons.flatMap((lesson) => (lesson.session_id === null ? [] : [String(lesson.session_id)]));
+    return Promise.all(ids.map(readSession));
   },
 
-  postponeQuiz(quizId) {
-    return request(`/quizzes/${encodeURIComponent(quizId)}/postpone`, quizSchema, jsonInit("POST", {}));
+  async createSession({ childId, lessonId }) {
+    const [studentId, home] = await Promise.all([studentFor(childId), readHome(childId)]);
+    const match = home.lessons.find((other) => screenLessonId(other) === lessonId);
+    if (!match) throw new Error("아직 준비되지 않은 수업이에요");
+    const { id } = await write("POST", "/sessions", sessionSchema, { student_id: studentId, lesson_id: match.id });
+    return readSession(String(id));
   },
 
-  finishQuiz(quizId) {
-    return request(`/quizzes/${encodeURIComponent(quizId)}/finish`, quizSchema, jsonInit("POST", {}));
+  getSession: readSession,
+
+  async saveBoard(sessionId, board) {
+    const path = `/sessions/${encodeURIComponent(sessionId)}/board`;
+    return toBoardSaveResult(await write("PUT", path, boardSavedSchema, toBackendBoard(board)));
+  },
+
+  async setSessionStep(sessionId, step) {
+    saveStep(sessionId, step);
+    return readSession(sessionId);
+  },
+
+  // 이미 보낸 말이면(같은 id) 새로 쌓지 않고 그 설명을 고친다.
+  async saveUtterance(sessionId, utterance) {
+    const path = `/sessions/${encodeURIComponent(sessionId)}/explanations`;
+    const savedId = savedExplanationId(utterance.id);
+    const saved = await (savedId
+      ? write("PUT", `${path}/${savedId}`, explanationSchema, toUtteranceBody(utterance))
+      : write("POST", path, explanationSchema, toUtteranceBody(utterance)));
+    savedExplanations.set(utterance.id, String(saved.id));
+    return readSession(sessionId);
+  },
+
+  async finishSession(sessionId) {
+    const finished = await write("POST", `/sessions/${encodeURIComponent(sessionId)}/finish`, sessionFinishedSchema);
+    const { basic_quiz: basic, quiz } = finished;
+    const [session, basicQuiz] = await Promise.all([readSession(sessionId), basic ? readQuiz(String(basic.id)) : null]);
+    const summary = { ...quiz, quiz_id: quiz.id, session_id: finished.session.id, lesson_id: finished.session.lesson_id };
+    return { session, basicQuiz, quiz: toQuizSummary(summary, session.lessonId) };
+  },
+
+  // --- 쪽지시험 ---
+
+  getQuiz: readQuiz,
+
+  async getQuizzesForChild(childId) {
+    return toQuizSummaries(await readQuizzes(childId));
+  },
+
+  async startQuiz(quizId) {
+    const quiz = await write("POST", `/quizzes/${encodeURIComponent(quizId)}/start`, quizSchema);
+    return toQuiz(quiz, await screenLessonIdOf(quiz.lesson_id));
+  },
+
+  async requestHint(itemId, step) {
+    const hint = await write("POST", `/quiz-items/${encodeURIComponent(itemId)}/hints`, hintSchema, { step });
+    return { step: hint.step, text: hint.text, hintsLeft: hint.hints_left };
+  },
+
+  async reExplainQuizItem(itemId, utterance) {
+    const path = `/quiz-items/${encodeURIComponent(itemId)}/re-explain`;
+    return toQuizItem(await write("POST", path, quizItemSchema, toUtteranceBody(utterance)));
+  },
+
+  async saveQuizBoard(quizId, board) {
+    const { sessionId } = await readQuiz(quizId);
+    return httpApi.saveBoard(sessionId, board);
+  },
+
+  async skipQuiz(quizId) {
+    await write("POST", `/quizzes/${encodeURIComponent(quizId)}/skip`, scheduledQuizSchema);
+    return readQuiz(quizId);
+  },
+
+  async postponeQuiz(quizId) {
+    const [quiz, { today }] = await Promise.all([readQuiz(quizId), readHome(currentChild())]);
+    const due_date = nextDay(quiz.dueDate > today ? quiz.dueDate : today);
+    await write("POST", `/quizzes/${encodeURIComponent(quizId)}/postpone`, scheduledQuizSchema, { due_date });
+    return readQuiz(quizId);
+  },
+
+  async finishQuiz(quizId) {
+    const { next_quiz: next } = await write("POST", `/quizzes/${encodeURIComponent(quizId)}/finish`, quizFinishedSchema);
+    const quiz = await readQuiz(quizId);
+    if (!next) return quiz;
+    const nextQuiz: Quiz = {
+      ...quiz,
+      id: String(next.id),
+      roundNo: next.round_no,
+      kind: next.kind,
+      dueDate: next.due_date,
+      status: next.status === "skipped" ? "done" : next.status,
+      followup: null,
+      items: [],
+    };
+    return { ...quiz, nextQuiz };
   },
 
   async saveFollowup(quizId, utterance) {
-    await request(`/quizzes/${encodeURIComponent(quizId)}/followup`, { parse: () => undefined }, jsonInit("POST", toUtteranceBody(utterance)));
-  },
-
-  async devSetCharacters() {
-    throw new Error("개발 전용 기능은 가짜 API에서만 쓸 수 있어요");
-  },
-
-  async devReset() {
-    throw new Error("개발 전용 기능은 가짜 API에서만 쓸 수 있어요");
+    await write("POST", `/quizzes/${encodeURIComponent(quizId)}/followup`, anything, toUtteranceBody(utterance));
   },
 
   async devSkipDays(days) {
-    await request(`/dev/students/me/skip-days`, { parse: () => undefined }, jsonInit("POST", { days }));
+    const studentId = await studentFor(currentChild());
+    const { today } = await write("POST", `/dev/students/${studentId}/skip-days`, studentSchema, { days });
+    mockSyncToday(today);
   },
 
-  async checkEmailAvailable(email) {
-    const result = await request(
-      `/api/guardians/check-email?email=${encodeURIComponent(email)}`,
-      z.object({ available: z.boolean() }),
-    );
-    return result.available;
+  // --- 이번 주 계획: 계획표는 이 기기에 두고, 쪽지시험 날짜만 백엔드를 따른다 ---
+
+  async createWeekPlan(childId) {
+    return mockCreateWeekPlan(childId, await httpApi.getQuizzesForChild(childId));
   },
 
-  async requestPhoneCode(phone) {
-    await request(`/api/guardians/phone-code`, { parse: () => undefined }, jsonInit("POST", { phone }));
+  async setPlanDay(childId, date, item) {
+    if (item?.kind !== "quiz") return mockApi.setPlanDay(childId, date, item);
+    const path = `/quizzes/${encodeURIComponent(item.quizId)}/postpone`;
+    await write("POST", path, scheduledQuizSchema, { due_date: date });
+    const plan = mockGetWeekPlan(childId);
+    if (!plan) throw new Error("이번 주 계획을 먼저 짜야 해요");
+    return plan;
   },
 
-  verifyPhoneCode(code) {
-    return request(
-      `/api/guardians/phone-code/verify`,
-      z.object({ success: z.boolean(), expired: z.boolean(), attemptsLeft: z.number() }),
-      jsonInit("POST", { code }),
-    );
-  },
+  // --- 자료 삭제: 서버에 남아 있는데 지웠다고 알리지 않는다 ---
 
-  async completeSignup(input) {
-    await request(`/api/guardians`, { parse: () => undefined }, jsonInit("POST", input));
-  },
-
-  async login(email, password) {
-    await request(`/api/guardians/login`, { parse: () => undefined }, jsonInit("POST", { email, password }));
-  },
-
-  async logout() {
-    await request(`/api/guardians/logout`, { parse: () => undefined }, jsonInit("POST", {}));
-  },
-
-  async getOpeningSeenAt() {
-    return getOpeningSeenAt();
-  },
-
-  async markOpeningSeen() {
-    markOpeningSeen();
-  },
-
-  async isLoggedIn() {
-    const result = await request(`/api/guardians/me`, z.object({ loggedIn: z.boolean() }));
-    return result.loggedIn;
-  },
-
-  getMyChildren() {
-    return request(`/api/children/mine`, { parse: (v) => (v as unknown[]).map((c) => childSchema.parse(c)) });
-  },
-
-  createChild(input) {
-    return request(`/api/children`, childSchema, jsonInit("POST", input));
-  },
-
-  async verifyGuardianPassword(password) {
-    const result = await request(
-      `/api/guardians/me/verify-password`,
-      z.object({ valid: z.boolean() }),
-      jsonInit("POST", { password }),
-    );
-    return result.valid;
-  },
-
-  getTutorialLesson() {
-    return request(`/tutorial`, tutorialLessonSchema);
-  },
-
-  setChildPin(childId, pin) {
-    return request(`/children/${encodeURIComponent(childId)}/pin`, childSchema, jsonInit("PUT", { pin }));
-  },
-
-  async verifyChildPin(childId, pin) {
-    const result = await request(
-      `/children/${encodeURIComponent(childId)}/pin/verify`,
-      z.object({ ok: z.boolean() }),
-      jsonInit("POST", { pin }),
-    );
-    return result.ok;
-  },
-
-  async createConnectCode(childId) {
-    const result = await request(
-      `/children/${encodeURIComponent(childId)}/connect-code`,
-      z.object({ code: z.string(), expires_at: z.string() }),
-      jsonInit("POST", {}),
-    );
-    return { code: result.code, expiresAt: result.expires_at };
-  },
-
-  async connectWithCode(code) {
-    try {
-      return await request(`/connect`, childSchema, jsonInit("POST", { code }));
-    } catch {
-      return null;
-    }
-  },
-
-  markWelcomed(childId) {
-    return request(`/api/children/${encodeURIComponent(childId)}/welcomed`, childSchema, jsonInit("POST", {}));
-  },
-
-  createStudent(childId, animal, name) {
-    return request(`/students/${encodeURIComponent(childId)}/pet`, childSchema, jsonInit("POST", { animal, name }));
-  },
-
-  markPracticeDone(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/practice`, childSchema, jsonInit("POST", {}));
-  },
-
-  updateStudentName(childId, name) {
-    return request(`/students/${encodeURIComponent(childId)}/pet`, childSchema, jsonInit("PATCH", { name }));
-  },
-
-  updateNickname(childId, nickname) {
-    return request(`/api/children/${encodeURIComponent(childId)}/nickname`, childSchema, jsonInit("PUT", { nickname }));
-  },
-
-  getSessionsForChild(childId) {
-    return request(`/api/children/${encodeURIComponent(childId)}/sessions`, {
-      parse: (v) => (v as unknown[]).map((s) => sessionSchema.parse(s)),
-    });
-  },
-
-  async selectChild(childId) {
-    await request(`/api/guardians/me/current-child`, { parse: () => undefined }, jsonInit("POST", { childId }));
-  },
-
-  async getCurrentChildId() {
-    const result = await request(`/api/guardians/me/current-child`, z.object({ childId: z.string().nullable() }));
-    return result.childId;
-  },
-
-  getUnitMap(childId, unitId) {
-    return request(`/units/${encodeURIComponent(unitId)}/map?childId=${encodeURIComponent(childId)}`, unitMapSchema);
-  },
-
-  getForest(childId, query = {}) {
-    const params = new URLSearchParams({ semester: query.semester ?? "5-1", subject: query.subject ?? "science" });
-    return request(`/students/${encodeURIComponent(childId)}/forest?${params}`, forestSchema);
-  },
-
-  getGarden(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/garden`, gardenSchema);
-  },
-
-  getVillage(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/village`, villageSchema);
-  },
-
-  waterGarden(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/garden/water`, gardenSchema, jsonInit("POST", {}));
-  },
-
-  getLetters(childId) {
-    return request(`/students/${encodeURIComponent(childId)}/letters`, z.array(letterSchema));
-  },
-
-  async markLetterRead(letterId) {
-    await request(`/letters/${encodeURIComponent(letterId)}/read`, z.unknown(), jsonInit("POST", {}));
-  },
-
-  async getWeekPlan(childId) {
-    const url = `${BASE_URL}/api/children/${encodeURIComponent(childId)}/week-plan`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-    if (res.status === 404) return null;
-    const body: unknown = await res.json();
-    if (!res.ok) {
-      const { detail } = apiErrorBodySchema.parse(body);
-      throw new Error(detail);
-    }
-    return weekPlanSchema.parse(body);
-  },
-
-  createWeekPlan(childId) {
-    return request(`/api/children/${encodeURIComponent(childId)}/week-plan`, weekPlanSchema, jsonInit("POST", {}));
-  },
-
-  setPlanDay(childId, date, item) {
-    return request(
-      `/api/children/${encodeURIComponent(childId)}/week-plan/days/${encodeURIComponent(date)}`,
-      weekPlanSchema,
-      jsonInit("PUT", { item }),
-    );
-  },
-
-  setRestApproval(childId, date, approval) {
-    return request(
-      `/api/children/${encodeURIComponent(childId)}/week-plan/days/${encodeURIComponent(date)}/rest-approval`,
-      weekPlanSchema,
-      jsonInit("PUT", { approval }),
-    );
-  },
-
-  getConsents() {
-    return request(`/api/guardians/me/consents`, consentStatusSchema);
-  },
-
-  setConsent(key, agreed) {
-    return request(`/api/guardians/me/consents/${encodeURIComponent(key)}`, consentStatusSchema, jsonInit("PUT", { agreed }));
-  },
-
-  async deleteChildData(childId) {
-    await request(`/api/children/${encodeURIComponent(childId)}/data`, { parse: () => undefined }, { method: "DELETE" });
+  async deleteChildData() {
+    throw new Error("서버에 저장된 수업 기록을 지우는 기능은 아직 준비 중이에요");
   },
 
   async deleteAccount() {
-    await request(`/api/guardians/me`, { parse: () => undefined }, { method: "DELETE" });
+    throw new Error("서버에 저장된 수업 기록을 지우는 기능은 아직 준비 중이에요");
   },
 };

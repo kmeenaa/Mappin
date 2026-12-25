@@ -86,7 +86,16 @@ def test_board_versions(client, lesson):
         "from": "card-1",
         "to": "card-2",
         "label": "먹어요",
+        "direction": "forward",  # 안 보내면 from → to
     }
+
+    both = {**BOARD, "lines": [{**BOARD["lines"][0], "direction": "both"}]}
+    assert saved(both) == {"version": 3, "changed": True}
+    detail = client.get(f"/sessions/{sid}").json()
+    assert detail["board"]["data"]["lines"][0]["direction"] == "both"
+
+    wrong = {**BOARD, "lines": [{**BOARD["lines"][0], "direction": "backward"}]}
+    assert client.put(f"/sessions/{sid}/board", json=wrong).status_code == 422
 
 
 # ── 핵심 단어 채움 ────────────────────────────────────
@@ -290,7 +299,17 @@ def test_home_and_skip_days(client, lesson):
     due = client.get(f"/students/{student['id']}/home").json()["due_quizzes"]
     assert all(q["is_overdue"] for q in due)
 
+    # 시험 목록에는 아직 볼 날이 안 된 회차까지 볼 날짜 순서로 모두 나옵니다.
+    listed = client.get(f"/students/{student['id']}/quizzes").json()
+    assert [(q["round_no"], q["is_overdue"]) for q in listed] == [(0, True), (1, True), (2, False), (3, False)]
+    assert {q["lesson_id"] for q in listed} == {"TEST_C1"}
+    client.post(f"/quizzes/{quiz_id}/skip")
+    listed = client.get(f"/students/{student['id']}/quizzes").json()
+    assert [(q["status"], q["is_overdue"]) for q in listed if q["quiz_id"] == quiz_id] == [("skipped", False)]
+
     # 다른 학생의 오늘은 그대로입니다.
     other = _student(client, "준호")
     assert date.fromisoformat(other["today"]) == now_kst().date()
+    assert client.get(f"/students/{other['id']}/quizzes").json() == []
     assert client.get("/students/999999999/home").status_code == 404
+    assert client.get("/students/999999999/quizzes").status_code == 404
