@@ -198,7 +198,6 @@ function ExplainScene({ lesson }: { lesson: TutorialLesson }) {
     <>
       <div className="pointer-events-none absolute inset-0 z-10">
         <ReadOnlyBoardFrame board={board}>
-          <span className="absolute top-[104px] right-[464px] rounded-full bg-cream px-3 py-1 text-sm whitespace-nowrap text-ink-soft">{copy.explain.readOnlyChip}</span>
           <span className="absolute top-[96px] right-[412px] flex h-11 w-11 items-center justify-center rounded-full border-2 border-wood-dark bg-paper text-wood-dark">
             <Icon name="pencil" />
           </span>
@@ -280,12 +279,6 @@ export default function TutorialPage() {
         router.replace("/profiles");
         return;
       }
-      // 가르칠 학생을 고르지 않았다면 먼저 A10으로 보낸다.
-      const child = (await api.getChildren()).find((c) => c.id === id);
-      if (!child?.student) {
-        router.replace("/student/new");
-        return;
-      }
       const tutorial = await api.getTutorialLesson();
       if (cancelled) return;
       setChildId(id);
@@ -299,14 +292,15 @@ export default function TutorialPage() {
   // 끝까지 봤거나 건너뛰면 본 것으로 저장하고 홈으로 간다. 오늘 할 일 카드는 다음 상황으로 바뀐다.
   async function finish(destination: "home" | "firstLesson" = "home") {
     if (!childId) return;
+    const child = (await api.getChildren()).find((c) => c.id === childId);
+    const firstTime = !child?.practiceDoneAt;
     await api.markPracticeDone(childId);
-    if (destination === "firstLesson") {
-      const units = await api.getUnits();
-      const open = units.find((u) => u.ready);
-      router.replace(open ? `/units/${open.id}` : "/home");
+    // 가르칠 학생은 처음 튜토리얼을 마친 직후에만 고른다(A10). 다시 보기에서는 묻지 않는다.
+    if (firstTime && !child?.student) {
+      router.replace(destination === "firstLesson" ? "/student/new?next=forest" : "/student/new");
       return;
     }
-    router.replace("/home");
+    router.replace(destination === "firstLesson" ? "/forest" : "/home");
   }
 
   function handleNext() {

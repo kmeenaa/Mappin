@@ -15,12 +15,9 @@ type NoteBookProps = {
 export function NoteBook({ todayQuestion, pageRange, rightPage, footer }: NoteBookProps) {
   return (
     <>
-      {/* 탭: 노트 / 지난 판서 */}
+      {/* 탭: 노트 */}
       <div className="absolute left-[600px] top-[58px] rounded-t-[16px] bg-leaf-dark px-[18px] pb-[12px] pt-[10px] font-display text-[16px] text-paper">
         {copy.keywords.tabNote}
-      </div>
-      <div className="absolute left-[670px] top-[58px] rounded-t-[16px] bg-sky px-[18px] pb-[12px] pt-[10px] font-display text-[16px] text-ink">
-        {copy.keywords.tabPastBoard}
       </div>
 
       {/* 노트 표지 */}

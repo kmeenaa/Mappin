@@ -134,9 +134,20 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       <div className="absolute top-[88px] left-6 flex h-[592px] w-[600px] flex-col items-start gap-4 overflow-y-auto rounded-3xl border-2 border-wood-light bg-paper p-6 shadow-[0px_12px_24px_0px_#4a33263d]">
         {item ? (
           <>
-            <span className="rounded-full bg-cream px-3 py-1 text-sm whitespace-nowrap text-ink">
-              {copy.check.counter(currentIndex + 1, quiz.items.length)}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-cream px-3 py-1 text-sm whitespace-nowrap text-ink">
+                {copy.check.counter(currentIndex + 1, quiz.items.length)}
+              </span>
+              {/* 시스템이 채점한 결과. 맞았는지 틀렸는지만 알려 주고 점수나 개수는 보여 주지 않는다 */}
+              {item.result ? (
+                <span
+                  role="status"
+                  className={`rounded-full px-3 py-1 text-sm whitespace-nowrap text-paper ${isCorrectState ? "bg-leaf-dark" : "bg-coral-dark"}`}
+                >
+                  {isCorrectState ? copy.check.verdictCorrect : copy.check.verdictWrong}
+                </span>
+              ) : null}
+            </div>
             <p className="w-[552px] font-display text-2xl text-ink">{item.prompt}</p>
 
             {/* 학생의 답과 한마디 */}

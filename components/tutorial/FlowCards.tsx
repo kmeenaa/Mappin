@@ -7,7 +7,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 const ICONS: (IconName | "sprout")[] = ["notebook", "crayon", "mic", "check", "sprout"];
 const ICON_COLORS = ["text-sun", "text-coral", "text-ink-soft", "text-leaf-dark", ""];
 
-// TU1: 한 차시의 순서를 다섯 칸으로 보여준다. 꽃 씨앗, 심기, 물 주기는 없고, 쪽지시험마다 꽃으로 자란다.
+// TU1: 한 차시의 순서를 다섯 칸으로 보여준다. 물 주기는 없고, 수업을 마치면 단원 숲에 새싹이 돋는다고만 보여 준다.
 export function FlowCards() {
   return (
     <ol className="absolute top-[200px] left-5 z-10 flex w-[984px] items-center justify-between" aria-label="수업 흐름">

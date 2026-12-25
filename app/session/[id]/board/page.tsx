@@ -19,6 +19,7 @@ import { Toolbar } from "@/components/board/Toolbar";
 import { CardEditSheet } from "@/components/board/CardEditSheet";
 import { BoxNameSheet } from "@/components/board/BoxNameSheet";
 import { LinkLabelSheet } from "@/components/board/LinkLabelSheet";
+import { TutorialOwl } from "@/components/world/TutorialOwl";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
 
 function nextFreePosition(placedCount: number): { x: number; y: number } {
@@ -72,6 +73,8 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const setLinkLabel = useBoardStore((state) => state.setLinkLabel);
   const deleteLink = useBoardStore((state) => state.deleteLink);
   const undo = useBoardStore((state) => state.undo);
+  const redo = useBoardStore((state) => state.redo);
+  const future = useBoardStore((state) => state.future);
   const pressGuide = useBoardStore((state) => state.pressGuide);
   const goToStep = useBoardStore((state) => state.goToStep);
 
@@ -197,6 +200,8 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
             onModeChange={(next: BoardMode) => setMode(next)}
             onUndo={undo}
             canUndo={past.length > 0}
+            onRedo={redo}
+            canRedo={future.length > 0}
             onFitView={() => canvasRef.current?.fitView()}
             onZoomIn={() => canvasRef.current?.zoomIn()}
             onZoomOut={() => canvasRef.current?.zoomOut()}
@@ -239,7 +244,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
                 className="absolute top-[214px] left-[232px] z-50 flex w-[560px] flex-col items-center gap-4 rounded-3xl bg-paper p-8"
               >
                 <div className="flex flex-col items-center gap-1">
-                  <Image src="/images/guide-sun.svg" alt="" width={64} height={64} />
+                  <TutorialOwl size={80} fallback={<Image src="/images/guide-sun.svg" alt="" width={64} height={64} />} />
                   <span className="text-[13px] text-wood-dark">{copy.guide.label}</span>
                 </div>
                 <h2 className="w-[496px] text-center font-display text-2xl text-ink">
