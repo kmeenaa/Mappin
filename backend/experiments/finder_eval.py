@@ -54,6 +54,8 @@ class Run:
 
 def load_cases(case_set: str, xlsx: str | None) -> tuple[list[Case], LessonContent, dict[str, str]]:
     """(사례, 콘텐츠, 문항 지문). dev = 개발용 V1~V9, eval = 평가용 초안, xlsx = 시트 7 형식 엑셀."""
+    if xlsx is None and case_set == "hard":
+        return _hard_cases()
     if xlsx is None:
         from tests.judging_data import C1, SHEET7_CASES
 
@@ -70,6 +72,23 @@ def load_cases(case_set: str, xlsx: str | None) -> tuple[list[Case], LessonConte
         raise SystemExit("시트 1~6에 오류가 있습니다. 먼저 app.content_import --dry-run으로 고쳐 주세요.")
     prompts = {q["id"]: q.get("prompt") or "" for q in result.bundle.questions}
     return read_cases(xlsx), LessonContent.from_bundle(result.bundle), prompts
+
+
+def _hard_cases() -> tuple[list[Case], LessonContent, dict[str, str]]:
+    """어려운 평가용 (C2~C6 소재). 문항과 정답 관계는 콘텐츠 엑셀에서 읽습니다."""
+    from app.content_import.reader import read_workbook
+    from app.content_import.validate import validate
+    from experiments.data.eval_hard import HARD_CASES
+    from experiments.sft.content import default_xlsx
+
+    result = validate(read_workbook(default_xlsx()))
+    if result.errors:
+        raise SystemExit("콘텐츠 엑셀에 오류가 있습니다. 먼저 app.content_import --dry-run으로 고쳐 주세요.")
+    content = LessonContent.from_bundle(result.bundle)
+    for qid, items in content.relations_by_question.items():  # 카드 메모(R52, R55)는 관계가 아님
+        content.relations_by_question[qid] = [r for r in items if "메모" not in r.relation]
+    prompts = {q["id"]: q.get("prompt") or "" for q in result.bundle.questions}
+    return HARD_CASES, content, prompts
 
 
 def _cost(response: dict, candidate: Candidate) -> float | None:
@@ -239,7 +258,8 @@ async def main_async(args) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="실험 A: 찾는 LLM 후보 비교")
     parser.add_argument("candidate", choices=sorted(CANDIDATES))
-    parser.add_argument("--set", choices=["dev", "eval"], default="dev", help="dev = 개발용 V1~V9, eval = 평가용 초안")
+    parser.add_argument("--set", choices=["dev", "eval", "hard"], default="dev",
+                        help="dev = 개발용 V1~V9, eval = 평가용 초안(C1), hard = 어려운 평가용 초안(C2~C6)")
     parser.add_argument("--xlsx", help="시트 7 형식 엑셀 (주면 --set 대신 씀)")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("-v", "--verbose", action="store_true", help="틀린 사례의 관계별 판정 보기")

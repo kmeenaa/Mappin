@@ -28,6 +28,9 @@ from app.quiz.speaker import _QUOTE_KINDS, check_spoken, speaker_request, templa
 
 from experiments.candidates import SPEAKER_CANDIDATES, SpeakerCandidate
 from experiments.data.speaker_c1 import DEV_CASES, EVAL_CASES, QUESTIONS, SpeakerCase
+from experiments.data.speaker_hard import HARD_CASES, HARD_QUESTIONS
+
+QUESTIONS = {**QUESTIONS, **HARD_QUESTIONS}
 
 TIMEOUT = 5.0  # 서비스와 같은 시간 제한
 RESULTS_DIR = Path(__file__).parent / "results"
@@ -143,7 +146,7 @@ def summarize(per_case: list[tuple[SpeakerCase, list[Run]]]) -> dict:
 
 async def main_async(args) -> int:
     candidate = SPEAKER_CANDIDATES[args.candidate]
-    cases = EVAL_CASES if args.set == "eval" else DEV_CASES
+    cases = {"eval": EVAL_CASES, "hard": HARD_CASES}.get(args.set, DEV_CASES)
     speaker = candidate.make() if candidate.make else None
 
     per_case = []
@@ -198,7 +201,8 @@ async def main_async(args) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="실험 B: 말하는 LLM 후보 비교")
     parser.add_argument("candidate", choices=sorted(SPEAKER_CANDIDATES))
-    parser.add_argument("--set", choices=["dev", "eval"], default="dev", help="dev = 개발용 D1~D8, eval = 평가용 40개")
+    parser.add_argument("--set", choices=["dev", "eval", "hard"], default="dev",
+                        help="dev = 개발용 D1~D8, eval = 평가용 40개(C1), hard = 어려운 평가용 20개(C2~C6)")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("-v", "--verbose", action="store_true", help="모든 사례의 인용과 이유 보기")
     args = parser.parse_args()

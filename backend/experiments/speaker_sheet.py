@@ -1,6 +1,7 @@
 """실험 B 사람 평가지 만들기 / 점수 모으기.
 
     python -m experiments.speaker_sheet make            # 후보마다 가장 최근 평가용 결과로 평가지 2부 + 정답표
+    python -m experiments.speaker_sheet make claude-haiku   # 고른 후보만 (모델을 정한 뒤 합격 여부만 볼 때)
     python -m experiments.speaker_sheet score           # 두 사람이 채운 평가지를 읽어 후보별 평균
 
 - 후보마다 평가용 40개 사례의 첫 번째 답만 씁니다 (같은 사례를 3번 보면 지루하고 점수가 흐려짐).
@@ -40,9 +41,11 @@ def latest_results() -> dict[str, dict]:
     return out
 
 
-def make(seed: int = 20261223) -> None:
+def make(only: list[str] | None = None, seed: int = 20261223) -> None:
     rows = []
     for cand, d in latest_results().items():
+        if only and cand not in only:
+            continue
         for c in d["cases"]:
             r = c["runs"][0]
             if r["error"]:
@@ -105,4 +108,8 @@ def score() -> None:
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
-    {"make": make, "score": score}[sys.argv[1] if len(sys.argv) > 1 else "make"]()
+    command = sys.argv[1] if len(sys.argv) > 1 else "make"
+    if command == "make":
+        make(sys.argv[2:] or None)
+    else:
+        score()
