@@ -820,7 +820,8 @@ export const copy = {
   question: {
     title: "질문받기",
     handRaised: "선생님! 궁금한 게 있어요!",
-    askWhyLinked: (fromText: string, toText: string) => `${fromText}랑 ${toText} 왜 이어져 있어요?`,
+    askWhyLinked: (fromText: string, toText: string) => `${fromText} ${toText} 왜 이어져 있어요?`,
+    previous: "이전 질문",
     skip: "넘어가기",
     next: "다음",
     counter: (n: number, total: number) => `질문 ${n}/${total}`,

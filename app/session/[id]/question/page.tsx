@@ -7,7 +7,7 @@ import { copy } from "@/content/copy";
 import type { LessonStep, Line as BoardLine, Session, Utterance } from "@/lib/types";
 import { boardWords } from "@/lib/rules/boardWords";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
-import { withEun } from "@/lib/rules/korean";
+import { withEun, withGwa } from "@/lib/rules/korean";
 import { SessionShell } from "@/components/session/SessionShell";
 import type { ConfirmedUtterance } from "@/components/session/MicInput";
 import { DialogueBubble, type DialogueMessage } from "@/components/session/DialogueBubble";
@@ -24,10 +24,8 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
   const [session, setSession] = useState<Session | null>(null);
   const [voiceAllowed, setVoiceAllowed] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [answered, setAnswered] = useState<Set<string>>(new Set());
   const [typing, setTyping] = useState(false);
   const [nickname, setNickname] = useState<string | null>(null);
-  const [chatMessages, setDialogueMessages] = useState<DialogueMessage[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,7 +75,6 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
       await moveToStep("check");
     } else {
       setCurrentIndex((i) => i + 1);
-      setDialogueMessages([]);
     }
   }
 
@@ -93,10 +90,7 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
       lineId: link.id,
       createdAt: new Date().toISOString(),
     };
-    const updated = await api.saveUtterance(sessionId, utterance);
-    setSession(updated);
-    setAnswered((prev) => new Set(prev).add(link.id));
-    setDialogueMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+    setSession(await api.saveUtterance(sessionId, utterance));
   }
 
   if (unlabeledLinks.length === 0 || !link) {
@@ -104,12 +98,14 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
     return null;
   }
 
-  const questionText = copy.question.askWhyLinked(cardText(link.from), withEun(cardText(link.to)));
-  const hasAnswered = answered.has(link.id);
+  const questionText = copy.question.askWhyLinked(withGwa(cardText(link.from)), withEun(cardText(link.to)));
 
-  // 대화창에는 가장 최근 말을 보여준다: 학생의 질문, 아이가 답하면 아이의 답
-  const answer = chatMessages.length > 0 ? chatMessages[chatMessages.length - 1] : null;
-  const latest: DialogueMessage = answer ?? { id: `q-${link.id}`, speaker: "student", text: questionText };
+  // 대화창에는 가장 최근 말을 보여준다: 학생의 질문, 아이가 답하면 아이의 답.
+  // 답은 저장된 수업에서 찾으므로 이전 질문으로 돌아가거나 다시 들어와도 보인다
+  const answer = session.utterances.findLast((utterance) => utterance.lineId === link.id);
+  const latest: DialogueMessage = answer
+    ? { id: answer.id, speaker: "teacher", text: answer.confirmedText }
+    : { id: `q-${link.id}`, speaker: "student", text: questionText };
 
   return (
     <SessionShell
@@ -131,7 +127,15 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
 
       {/* 아래: 대화창. 칠판과 같은 너비와 시작점. 말하기(마이크)와 글쓰기는 이 안에서 한다. 답한 뒤에도 더 말할 수 있다 */}
       <div className="absolute bottom-8 left-[14px]">
+        {/* 답한 뒤에도 무엇을 물었는지 보이게 질문을 작게 남긴다 */}
+        {answer ? (
+          <p className="absolute top-[-14px] right-6 z-10 max-w-[400px] truncate rounded-full bg-sky px-4 py-1.5 text-[15px] text-ink">
+            {questionText}
+          </p>
+        ) : null}
+        {/* 질문이 바뀌면 새로 연다. 쓰거나 말하던 것이 다른 질문의 답으로 들어가지 않는다 */}
         <DialogueBubble
+          key={link.id}
           message={latest}
           teacherTag={nickname ?? copy.explain.teacherTag}
           studentTag={copy.explain.studentTag}
@@ -140,11 +144,17 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
         />
       </div>
 
-      <div className="absolute right-8 bottom-8 flex items-center gap-3 whitespace-nowrap">
-        <Button variant="soft" className="h-[55px]" onClick={advance}>
+      {/* 버튼이 셋이어도 대화창을 덮지 않게 안쪽 여백을 줄인다 */}
+      <div className="absolute right-8 bottom-8 flex items-center gap-2 whitespace-nowrap">
+        {currentIndex > 0 ? (
+          <Button variant="soft" className="h-[55px] px-4!" onClick={() => setCurrentIndex((i) => i - 1)}>
+            {copy.question.previous}
+          </Button>
+        ) : null}
+        <Button variant="soft" className="h-[55px] px-4!" onClick={advance}>
           {copy.question.skip}
         </Button>
-        <Button className="h-14" disabled={!hasAnswered} onClick={advance}>
+        <Button className="h-14 px-4!" disabled={!answer} onClick={advance}>
           {isLast ? copy.question.doneToCheck : copy.question.next}
         </Button>
       </div>
