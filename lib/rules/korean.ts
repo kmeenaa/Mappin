@@ -14,6 +14,10 @@ export function withGwa(word: string): string {
   return withJosa(word, "과", "와");
 }
 
+export function withIeyo(word: string): string {
+  return withJosa(word, "이에요", "예요");
+}
+
 export function withEun(word: string): string {
   return withJosa(word, "은", "는");
 }

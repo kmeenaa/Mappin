@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ForestUnit, LessonNode } from "@/lib/types";
-import { computeForestLayout, forestStandPoints, lessonShortName } from "@/components/forest/forestLayout";
+import { SPOT, computeForestLayout, forestStandPoints, lessonShortName } from "@/components/forest/forestLayout";
 
 const node = (order: number): LessonNode => ({
   lessonId: `l${order}`,
@@ -63,10 +63,11 @@ describe("computeForestLayout", () => {
 });
 
 describe("forestStandPoints", () => {
-  it("학생은 원 왼쪽에서 선생님보다 오른쪽에 선다", () => {
+  it("선생님은 원 왼쪽, 학생은 원 오른쪽에 선다", () => {
     const [s] = computeForestLayout([open("d", 1)]).spots;
     const p = forestStandPoints(s);
-    expect(p.student.x).toBeGreaterThan(p.teacher.x);
+    expect(p.teacher.x).toBeLessThan(s.left);
+    expect(p.student.x).toBeGreaterThan(s.left + SPOT);
   });
 });
 

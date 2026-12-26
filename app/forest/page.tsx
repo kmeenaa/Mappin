@@ -25,15 +25,21 @@ import {
 import { ForestWorld } from "@/components/world/ForestWorld";
 import type { WorldStatus } from "@/components/world/WorldCanvas";
 
-const SUBJECT_ORDER = ["science", "social", "math", "history"] as const;
+const SUBJECT_ORDER = ["science", "social", "math"] as const;
 const TREE_BASE_Y = SOIL_OFFSET;
 const STAGE_H = 768;
 const HEADER_H = 132; // 위에 고정된 머리말이 가리는 높이
+const BAND_STICK_TOP = 72; // 열린 단원 띠가 붙는 높이(도화지 위에서부터). 학기 알약과 같은 높이
 
 // B1. 숲 (docs/screens.md B1). 한 과목의 길 위에 단원 띠와 차시 나무가 이어진다.
+// 캐릭터 겹은 준비 상태를 따로 알리지 않는다. 길과 나무 겹이 화면을 켜고 끈다.
+function noopStatus() {}
+
 export default function ForestPage() {
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 열린 단원 띠. 위에 붙는 동안 한 줄 띠로 줄이려고 DOM에 직접 표시한다(스크롤마다 화면을 다시 그리지 않는다)
+  const bandEls = useRef(new Map<string, { el: HTMLElement; y: number }>());
 
   const [forest, setForest] = useState<Forest | null>(null);
   const [lessons, setLessons] = useState<LessonPublic[]>([]);
@@ -109,6 +115,9 @@ export default function ForestPage() {
     const second = layout?.semesterY["5-2"];
     const top = scrollRef.current?.scrollTop ?? 0;
     setScrolled(top > 8);
+    bandEls.current.forEach(({ el, y }) => {
+      el.dataset.stuck = top + BAND_STICK_TOP > y + 4 ? "true" : "false";
+    });
     if (second === undefined) return;
     setSemester(top + 300 >= second ? "5-2" : "5-1");
   }
@@ -193,8 +202,8 @@ export default function ForestPage() {
             </span>
           </div>
 
-          {/* 단원 띠 */}
-          {layout.bands.map((b) =>
+          {/* 단원 띠. 열린 단원은 그 단원이 끝날 때까지 위에 붙어 있다가 다음 단원이 올라오면 밀려난다 */}
+          {layout.bands.map((b, i) =>
             b.unit.locked ? (
               <div
                 key={b.unit.unitId}
@@ -217,37 +226,46 @@ export default function ForestPage() {
             ) : (
               <div
                 key={b.unit.unitId}
-                className="absolute flex items-center justify-between rounded-[30px] border-[3px] border-wood-light bg-paper px-7 shadow-[0px_8px_20px_0px_#4a332626]"
+                className="pointer-events-none absolute left-0 z-20"
                 style={{
-                  left: b.x,
                   top: b.y,
-                  width: b.width,
-                  height: b.height,
+                  width: FOREST_W,
+                  height: (layout.bands[i + 1]?.y ?? layout.height) - b.y,
                 }}
               >
-                <div className="flex flex-col gap-1">
-                  <p className="text-[15px] leading-none text-leaf-dark">
-                    {copy.forest.unitLabel(b.unit.semester, b.unit.order)}
-                  </p>
-                  <h2 className="font-display text-[30px] leading-tight whitespace-nowrap text-wood-dark">
-                    {b.unit.title}
-                  </h2>
+                <div
+                  ref={(el) => {
+                    if (el) bandEls.current.set(b.unit.unitId, { el, y: b.y });
+                    else bandEls.current.delete(b.unit.unitId);
+                  }}
+                  data-stuck="false"
+                  className="group/band sticky flex h-[120px] items-center justify-between rounded-[30px] border-[3px] border-wood-light bg-paper px-7 shadow-[0px_8px_20px_0px_#4a332626] transition-[height,border-radius] duration-200 data-[stuck=true]:h-14 data-[stuck=true]:rounded-[28px]"
+                  style={{ top: BAND_STICK_TOP, marginLeft: b.x, width: b.width }}
+                >
+                  <div className="flex flex-col gap-1 group-data-[stuck=true]/band:flex-row group-data-[stuck=true]/band:items-baseline group-data-[stuck=true]/band:gap-3">
+                    <p className="text-[15px] leading-none text-leaf-dark">
+                      {copy.forest.unitLabel(b.unit.semester, b.unit.order)}
+                    </p>
+                    <h2 className="font-display text-[30px] leading-tight whitespace-nowrap text-wood-dark group-data-[stuck=true]/band:text-[22px]">
+                      {b.unit.title}
+                    </h2>
+                  </div>
+                  {/* 아직 아무 나무도 없으면(모두 빈 땅) 점들을 그리지 않는다. 위에 붙어 있을 때는 숨긴다 */}
+                  {b.unit.nodes.some((n) => n.tree !== "none") ? (
+                    <ul className="flex items-center gap-1 group-data-[stuck=true]/band:hidden">
+                      {b.unit.nodes.map((n) => (
+                        <li key={n.lessonId}>
+                          <Image
+                            src={`/images/forest/tree-${n.tree}.svg`}
+                            alt=""
+                            width={32}
+                            height={32}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
-                {/* 아직 아무 나무도 없으면(모두 빈 땅) 점들을 그리지 않는다 */}
-                {b.unit.nodes.some((n) => n.tree !== "none") ? (
-                  <ul className="flex items-center gap-1">
-                    {b.unit.nodes.map((n) => (
-                      <li key={n.lessonId}>
-                        <Image
-                          src={`/images/forest/tree-${n.tree}.svg`}
-                          alt=""
-                          width={32}
-                          height={32}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
               </div>
             ),
           )}
@@ -276,6 +294,7 @@ export default function ForestPage() {
               road={layout.roadSegments}
               stand={stand}
               pickNonce={pickNonce}
+              layer="scenery"
               onStatus={setWorld}
               fallback={fallbackArt}
             />
@@ -337,6 +356,25 @@ export default function ForestPage() {
             );
           })}
 
+          {/* 선생님(나)과 학생은 이름표와 말풍선보다 항상 앞에 보이도록 맨 위 겹에 따로 그린다 */}
+          {world !== "failed" && stand ? (
+            <div
+              className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${world === "loading" ? "opacity-0" : "opacity-100"}`}
+            >
+              <ForestWorld
+                teacherLook={teacherLook}
+                height={layout.height}
+                trees={trees}
+                road={layout.roadSegments}
+                stand={stand}
+                pickNonce={pickNonce}
+                layer="characters"
+                onStatus={noopStatus}
+                fallback={null}
+              />
+            </div>
+          ) : null}
+
           {/* 내 학생의 말 */}
           {focus && stand ? (
             <span
@@ -395,7 +433,7 @@ export default function ForestPage() {
         })}
       </div>
 
-      <div className="absolute top-[72px] left-[115px] z-20 flex gap-1 rounded-full bg-paper p-1 shadow-[0px_3px_8px_0px_#4a332622]">
+      <div className="absolute top-[72px] left-5 z-20 flex gap-1 rounded-full bg-paper p-1 shadow-[0px_3px_8px_0px_#4a332622]">
         {(["5-1", "5-2"] as const).map((sem) => (
           <button
             key={sem}

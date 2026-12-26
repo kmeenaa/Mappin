@@ -1,3 +1,5 @@
+import { withIeyo } from "@/lib/rules/korean";
+
 // 화면에 쓰는 모든 문구. 컴포넌트에는 문구를 직접 쓰지 않고 여기서 가져온다 (CLAUDE.md).
 // 따옴표 속 문구는 모두 임시 문구이며, 디자인이 정해지면 바뀐다 (docs/screens.md 3-4).
 
@@ -176,7 +178,7 @@ export const copy = {
   // B1. 숲 (docs/screens.md B1)
   forest: {
     loading: "숲을 불러오고 있어요",
-    studentToday: (lesson: string) => `선생님! 오늘은 ${lesson}이에요!`,
+    studentToday: (lesson: string) => `선생님! 오늘은 ${withIeyo(lesson)}!`,
     backToSchool: "학교",
     entrance: "숲속 학교 숲",
     lockedUnit: "아직 열리지 않은 빈 땅이에요",

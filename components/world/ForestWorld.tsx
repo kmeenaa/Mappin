@@ -34,6 +34,8 @@ type ForestWorldProps = {
   stand: ForestStand | null;
   /** 차시를 누를 때마다 올라가는 수. 올라가면 선생님은 기뻐하고 학생은 고개를 끄덕인다 */
   pickNonce: number;
+  /** scenery: 길과 나무. characters: 선생님(나)과 학생. 이름표와 말풍선 위에 보이도록 두 겹으로 따로 그린다 */
+  layer: "scenery" | "characters";
   onStatus: (status: WorldStatus) => void;
   /** 3D를 쓸 수 없을 때만 보여줄 그림 */
   fallback: ReactNode;
@@ -41,7 +43,7 @@ type ForestWorldProps = {
 
 // B1 숲의 3D 장면. 단계별 나무와 선생님(나), 내 학생만 그린다.
 // 길, 원, 번호, 이름표, 단원 띠, 버튼은 화면(HTML)에 있다.
-export function ForestWorld({ teacherLook, height, trees, road, stand, pickNonce, onStatus, fallback }: ForestWorldProps) {
+export function ForestWorld({ teacherLook, height, trees, road, stand, pickNonce, layer, onStatus, fallback }: ForestWorldProps) {
   const animal = useStudentAnimal();
   return (
     <WorldCanvas
@@ -51,16 +53,20 @@ export function ForestWorld({ teacherLook, height, trees, road, stand, pickNonce
       size={{ width: FOREST_W, height }}
       target={toWorld({ x: FOREST_W / 2, y: height / 2 }, 0, HOME_TILT)}
     >
-      <ForestRoad segments={road} width={ROAD_WIDTH} />
-      {trees.map((t, i) => (
-        <Model
-          key={i}
-          url={TREE_STAGES[t.tree].url}
-          at={t.at}
-          size={{ width: TREE_STAGES[t.tree].units * FOREST_TREE_PX_PER_UNIT }}
-        />
-      ))}
-      {stand ? (
+      {layer === "scenery" ? (
+        <>
+          <ForestRoad segments={road} width={ROAD_WIDTH} />
+          {trees.map((t, i) => (
+            <Model
+              key={i}
+              url={TREE_STAGES[t.tree].url}
+              at={t.at}
+              size={{ width: TREE_STAGES[t.tree].units * FOREST_TREE_PX_PER_UNIT }}
+            />
+          ))}
+        </>
+      ) : null}
+      {layer === "characters" && stand ? (
         <>
           <AnimatedModel url={TEACHER_MODEL_URL[teacherLook]} at={{ x: stand.teacher.x, y: stand.student.y + 52 * SEAT_SCALE * DEPTH }} height={TEACHER_HEIGHT} animation="idle" occasional={{ animation: "wave", every: [4, 8] }} burst={{ animation: "success", nonce: pickNonce }} />
           <Model url="/models/student-chair.glb" at={{ x: stand.student.x, y: stand.student.y - 11 * SEAT_SCALE * DEPTH }} size={{ height: 156 * SEAT_SCALE }} />

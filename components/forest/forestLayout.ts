@@ -18,7 +18,7 @@ const OPEN_H = 120;
 const OPEN_BAND = { x: 182, width: 660 };
 const TUTORIAL_OFFSET = 152;
 const FIRST_SPOT_OFFSET = 306;
-const DIVIDER_AFTER_SPOT = 102; // 마지막 원 위쪽에서 학기 줄까지
+const DIVIDER_AFTER_SPOT = 172; // 마지막 원 위쪽에서 학기 줄까지(마지막 이름표 아래로 내려 겹치지 않게)
 const AFTER_DIVIDER = 96; // 학기 줄 아래에서 길이 부드럽게 꺾여 들어올 자리
 const TAIL = 120;
 const ROAD_STRAIGHT = 22; // 카드 앞뒤로 길이 곧게 뻗는 길이
@@ -179,12 +179,12 @@ export function roadSegments(through: Point[], bands: Pick<ForestBand, "y" | "he
   return result.filter((seg) => seg.length > 1);
 }
 
-// 학생과 선생님(나)이 서 있는 자리: 포커스 차시 원 왼쪽 (Figma: 학생 틀 120×155 @ (x-130, y-50), 선생님 91×123 @ (x-220, y-40))
+// 학생과 선생님(나)이 서 있는 자리: 포커스 차시 원을 사이에 두고 선생님은 왼쪽, 학생은 오른쪽
 export function forestStandPoints(spot: ForestSpot): { student: Point; teacher: Point; bubble: Point } {
   return {
-    student: { x: spot.left - 70, y: spot.top + 105 },
-    teacher: { x: spot.left - 174, y: spot.top + 83 },
-    bubble: { x: spot.left - 200, y: spot.top - 90 },
+    student: { x: spot.left + SPOT + 64, y: spot.top + 105 },
+    teacher: { x: spot.left - 44, y: spot.top + 83 },
+    bubble: { x: spot.left + SPOT - 24, y: spot.top - 90 },
   };
 }
 
