@@ -126,7 +126,7 @@ export type QuizResult = {
   aiLine: string | null;
   canReExplain: boolean;
   reExplainsLeft: number;
-  correctAnswer: string | null;
+  correctAnswer: string | null; // 객관식은 보기 번호("2")
   answerReason: string | null;
 };
 
