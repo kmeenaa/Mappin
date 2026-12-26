@@ -5,7 +5,7 @@ export function Logo({ name, size, className = "" }: { name: string; size: numbe
       className={`font-display leading-none text-paper select-none ${className}`}
       style={{
         fontSize: size,
-        WebkitTextStroke: `${size * 0.2}px #c94a44`,
+        WebkitTextStroke: `${size * 0.2}px #3f7d3a`,
         paintOrder: "stroke fill",
         strokeLinejoin: "round",
       }}

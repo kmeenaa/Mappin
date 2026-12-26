@@ -58,7 +58,7 @@ export const unitSummarySchema = z.object({
 
 export const homeTaskSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("practice") }),
-  z.object({ kind: z.literal("resume"), target: z.enum(["session", "quiz"]), id: z.string(), title: z.string() }),
+  z.object({ kind: z.literal("resume"), target: z.enum(["session", "quiz", "check"]), id: z.string(), title: z.string() }),
   z.object({ kind: z.literal("plan") }),
   z.object({ kind: z.literal("missedQuiz"), quizId: z.string(), title: z.string() }),
   z.object({ kind: z.literal("quiz"), quizId: z.string(), title: z.string() }),

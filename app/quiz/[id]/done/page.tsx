@@ -98,7 +98,7 @@ export default function QuizDonePage({ params }: { params: Promise<{ id: string 
 
         <div className="mt-3 flex items-center gap-4">
           {order ? (
-            <span className="flex h-[88px] w-[88px] items-center justify-center rounded-full border-[3px] border-wood-dark bg-point font-display text-[34px] text-ink">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-wood-dark bg-point font-display text-[16px] leading-none text-ink">
               {order}
             </span>
           ) : null}
