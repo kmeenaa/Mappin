@@ -144,6 +144,7 @@ export const copy = {
     wrongCode: (attemptsLeft: number) => `인증번호가 달라요. 남은 기회 ${attemptsLeft}번`,
     expired: "시간이 지났어요. 다시 받아주세요",
     tooManyFails: "너무 많이 틀렸어요. 번호를 다시 받아주세요",
+    devSkip: "테스트: 인증 건너뛰기",
   },
 
   childProfile: {
