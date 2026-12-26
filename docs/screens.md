@@ -1053,7 +1053,21 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. 필드 이름
 
 | 메서드 | 주소 | 설명 |
 | --- | --- | --- |
-| POST | /students | 학생 만들기 (임시) |
+| POST | /auth/signup | 가입 (A2~A4). 요청 `{name, email, password, consents, consent_version}`, 응답 `{token, expires_at}`. 필수 동의가 없으면 400, 이미 가입한 이메일이면 409 |
+| POST | /auth/email-check | 가입할 수 있는 이메일인지 (A2) → `{available}` |
+| POST | /auth/login, /auth/logout | 로그인 → `{token, expires_at}` (30일). 틀리면 무엇이 틀렸는지 알리지 않고 401, 10분에 10번 넘게 틀리면 429 |
+| POST | /auth/password-check | 보호자 비밀번호 다시 확인 (A7) → `{ok}` |
+| GET, POST | /children | 이 보호자의 아이 목록, 아이 만들기 (`{nickname, teacher}`) |
+| PATCH | /children/{id} | 별명 바꾸기 |
+| POST | /children/{id}/welcome, /children/{id}/practice | 첫 안내를 봄 (A8), 튜토리얼을 마치거나 건너뜀 (A9) |
+| POST, PATCH | /children/{id}/pet | 가르칠 학생 고르기 (A10, `{animal, name}`, 이미 골랐으면 409), 이름 바꾸기 (`{name}`) |
+| PUT | /children/{id}/pin | 아이 비밀번호 정하기 (A7-2) |
+| POST | /children/{id}/pin/verify | 아이 비밀번호 확인 (A7-1) → `{ok}` |
+| POST | /children/{id}/connect-code | 기기 연결 코드 (E1) → `{code, expires_at}` (6자리, 10분, 한 번만) |
+| POST | /connect | 아이 기기 연결 (A6-1) → `{token, expires_at, child}`. 틀리거나 지난 코드는 같은 문장으로 404 |
+| GET, PUT | /consents, /consents/{item} | 동의 확인, 선택 항목 켜고 끄기 (E1) |
+| DELETE | /children/{id}/records, /account | 아이의 수업 자료 삭제, 탈퇴 (E1). 되돌릴 수 없음 |
+| POST | /students | 보호자 없는 시험용 학생 만들기 (소유 확인을 켤 때 없앰) |
 | GET | /students/{id}/home | 오늘 날짜, 차시 목록, `due_quizzes`(오늘 볼 수 있는 시험. 기본 문제 포함) |
 | GET | /students/{id}/quizzes | 이 학생의 모든 시험. 아직 볼 날이 안 된 시험과 끝난 시험도 포함 |
 | GET | /lessons/{lesson\_id} | 오늘의 질문, 떠올리기 질문 |
@@ -1074,6 +1088,16 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. 필드 이름
 | POST | /quizzes/{id}/skip | 건너뛰기 (볼 날이 되었고 시작하지 않은 시험만) |
 | POST | /quizzes/{id}/postpone | 다음에 풀기. 요청 `{due_date}`. 오늘보다 뒤, 다음 회차보다 앞이어야 함 |
 | POST | /dev/students/{id}/skip-days | 팀 전용: 날짜 건너뛰기 |
+| PUT | /dev/children/{id}/characters | 팀 전용: 선생님 모습과 학생 동물 바꾸기 |
+
+**로그인** (서버에 구현됨)
+
+- 로그인하면 받은 `token`을 요청마다 `Authorization: Bearer <token>`으로 보냄. 없거나 끝났으면 401이고, `lib/api`가 토큰을 지우고 A6으로 보냄. 비밀번호와 이메일은 기기에 저장하지 않고, 서버에는 비밀번호와 토큰의 해시만 저장함
+- `/children/{id}`의 `id`는 `/students/{id}`의 번호와 같음. 응답의 `pet`이 화면의 `student`(가르칠 학생)임
+- 연결 코드로 들어온 아이 기기는 그 아이만 볼 수 있음. 보호자 비밀번호를 확인하면 30분 동안 보호자 기능(동의, 아이 추가, 연결 코드, 삭제)을 쓸 수 있고, 확인하지 않으면 403
+- 음성과 친구 허용(`voice_allowed`, `friends_allowed`)은 보호자의 지금 동의에서 정함
+- 휴대폰 확인(A4)은 확인 방법이 정해질 때까지 가짜이고, 번호를 서버로 보내지 않음
+- **아직 남은 일:** `/students`, `/sessions`, `/quizzes`, `/quiz-items`, `/lessons/{id}/stt`는 로그인을 확인하지 않음. 실제 아이가 쓰기 전에 "이 보호자의 아이가 맞는지" 확인을 켜야 함
 
 **음성으로 설명하고 아이가 고친 뒤 보내는 방법** (서버에 구현됨)
 
@@ -1110,16 +1134,11 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. 필드 이름
 
 **백엔드와 협의할 API** (주소는 제안)
 
-- 튜토리얼 완료 `POST /students/{id}/practice` (이름은 그대로 두고 "튜토리얼을 마치거나 건너뜀"으로 씀), 튜토리얼 예시 수업 `GET /tutorial`(내용은 `content/lessons/tutorial.json`), 숲 `GET /students/{id}/forest?semester=&subject=` → `Forest` (예전 `GET /units/{id}/map`을 대신함), 홈 마을 `GET /students/{id}/village` → `Village`
+- 튜토리얼 예시 수업 `GET /tutorial`(내용은 `content/lessons/tutorial.json`), 숲 `GET /students/{id}/forest?semester=&subject=` → `Forest` (예전 `GET /units/{id}/map`을 대신함), 홈 마을 `GET /students/{id}/village` → `Village`
 - **수업 준비 바 (백엔드 확정, 화면 연결 필요):** 카드에 `placed`(칠판에 놓았으면 `true`, 노트와 서랍이면 `false`, 안 보내면 `true`)를 넣어 모든 카드를 `PUT /sessions/{id}/board`로 보냄. 판서가 없는 C1에서도 같은 `PUT`을 씀. 서버는 `placed`와 상관없이 카드, 상자 이름, 선 위의 말, 메모를 세고, 저장한 `placed`를 `GET /sessions/{id}`로 돌려줌. 낱말 단위로 세며 띄어쓰기와 조사는 무시함("뼈는"은 "뼈", "뼈대"는 "뼈"가 아님). 긴 핵심 단어 안의 짧은 단어는 따로 세지 않음. `needed = floor(total × 0.9)`, `passed = filled >= needed`. 놓지 않은 카드의 메모와 선은 AI 학생에게 전하지 않음. `lib/api`는 `Card.placed`를 그대로 보내고 받음. 남은 일은 `boardStore`가 `unplacedCards`를 `placed: false`로 함께 저장하고, 불러올 때 다시 나누는 것
-- 학생 고르기 (A10) `POST /students/{id}/pet` (`{animal, name}`) → 학생. 백엔드의 `students`는 아이 계정이므로 가르칠 학생은 `pet`으로 부름(이름은 제안). 이미 정했으면 409. 이름 바꾸기 `PATCH /students/{id}/pet` (`{name}`)
 - 화단 (B0, B2) `GET /students/{id}/garden` → `Garden`. 물 주기 `POST /students/{id}/garden/water` → 바뀐 `Garden` (하루 한 번, 두 번째는 그대로 돌려줌). 온 날은 `GET /students/{id}/home`을 부를 때 서버가 기록
 - 편지 (B5) `GET /students/{id}/letters` → `Letter[]`, 읽음 `POST /letters/{id}/read`. 편지 조건은 서버가 확인함 (PRD 3-15)
-- **지금 실제 서버에 연결했을 때:** 위의 숲, 홈 마을, 화단, 편지 주소는 아직 서버에 없음. 나무 단계, 마을 단계, 편지 조건은 `lib/api/http.ts`가 `GET /students/{id}/home`과 `/quizzes`로 받은 서버 기록으로 계산하고, 물 준 날, 편지 읽은 시각, 학생 동물과 이름은 이 기기에만 저장함
-- 아이 비밀번호와 기기 연결 (A6-1, A7-1, A7-2, E1). 주소는 제안이고 가짜 API가 먼저 구현함
-  - 비밀번호 정하기 `PUT /children/{id}/pin` (숫자 4자리), 확인 `POST /children/{id}/pin/verify` → `{ok}`
-  - 연결 코드 만들기 `POST /children/{id}/connect-code` → `{code, expires_at}` (6자리, 10분, 한 번만)
-  - 연결하기 `POST /connect` (`{code}`) → 그 아이. 코드가 틀리거나 지났으면 같은 오류 문장
+- **지금 실제 서버에 연결했을 때:** 위의 숲, 홈 마을, 화단, 편지 주소는 아직 서버에 없음. 나무 단계, 마을 단계, 편지 조건은 `lib/api/http.ts`가 `GET /students/{id}/home`과 `/quizzes`로 받은 서버 기록으로 계산하고, 물 준 날, 편지 읽은 시각, 이번 주 계획은 이 기기에만 저장함(다른 기기로 로그인하면 이어지지 않음)
 - 판서 고치기(C5, D4의 1회차): `PUT /sessions/{id}/board`로 저장하면 새 버전이 되고, 다시 설명과 이후 시험은 마지막 판서를 기준으로 판정함. 단, 잊은 문항의 다시 설명은 새로 한 설명만 봄 (백엔드 확정)
 
 **오류 형식**
@@ -1306,7 +1325,7 @@ docs/screens.md의 1, 3, 8장과 C2를 읽고 C2 화면만 구현해줘.
 | 단원과 차시 | 소화 예시 | 실제 아이 테스트 전 |
 | 보호자 확인 방법 | 문자 인증번호 화면 | 백엔드 연결 전 |
 | 동의서 내용과 필수 항목 | 검토 전 예시 | 실제 아이가 쓰기 전 |
-| 로그인 방법 | 이메일과 비밀번호 | 백엔드 연결 전 |
+| 로그인 방법 | 이메일과 비밀번호로 구현 | 완료 |
 | 백엔드와 데이터베이스 | 미정 | 구현 순서 7 전 |
 | 음성 인식 모델 | 가짜 응답 | 구현 순서 7 전 |
 | 튜토리얼의 예시 수업 | 용해와 용액 1차시(예시), 지식과 쪽지시험에 쓰지 않음 | 구현 순서 5 전 |

@@ -77,7 +77,7 @@ DB를 최신 테이블 구조로 맞춥니다. 다른 사람이 마이그레이�
 .venv\Scripts\pytest
 ```
 
-DB 테스트(`tests/test_lesson_api.py`, `tests/test_quiz_api.py`, `tests/test_content_writer.py`)는 `.env`의 dev DB에 연결하지만, 테스트마다 한 일을 모두 되돌리므로 dev 데이터는 바뀌지 않습니다. DB에 연결할 수 없으면 API 테스트만 건너뜁니다.
+DB 테스트(`tests/test_account_api.py`, `tests/test_lesson_api.py`, `tests/test_quiz_api.py`, `tests/test_content_writer.py`)는 `.env`의 dev DB에 연결하지만, 테스트마다 한 일을 모두 되돌리므로 dev 데이터는 바뀌지 않습니다. DB에 연결할 수 없으면 API 테스트만 건너뜁니다.
 
 ## 테이블을 바꿀 때
 
@@ -91,7 +91,9 @@ Neon 콘솔에서 테이블을 직접 고치지 않습니다. 코드와 DB가 �
 ## 폴더 구성
 
 - `app/main.py`: 서버 시작점. 아래 API 파일들을 묶습니다
-- `app/api/`: API 경로. `students.py`(학생·홈), `lessons.py`(차시, 음성 인식, 음성 인식 결과 보정), `sessions.py`(수업·판서·설명 저장과 고치기·수업 끝), `quizzes.py`(기본 문제·쪽지시험: 시작·힌트·다시 설명·끝·되묻기·건너뛰기·날짜 옮기기. 둘 다 자동 채점, 망각률은 `forget_rule`), `dev.py`(팀 전용 날짜 건너뛰기)
+- `app/api/`: API 경로. `account.py`(가입·로그인·동의·탈퇴, 그리고 누가 요청했는지 확인하는 `current_login`·`guardian_login`·`own_child`), `children.py`(아이 프로필·아이 비밀번호·기기 연결 코드·자료 삭제), `attempts.py`(비밀번호를 계속 넣어 보는 것 막기), `students.py`(홈), `lessons.py`(차시, 음성 인식, 음성 인식 결과 보정), `sessions.py`(수업·판서·설명 저장과 고치기·수업 끝), `quizzes.py`(기본 문제·쪽지시험: 시작·힌트·다시 설명·끝·되묻기·건너뛰기·날짜 옮기기. 둘 다 자동 채점, 망각률은 `forget_rule`), `dev.py`(팀 전용 날짜 건너뛰기)
+- `app/security.py`: 비밀번호 해시와 로그인 토큰. 따로 넣을 키는 없습니다
+- `app/child_rules.py`: 아이 비밀번호와 학생 이름 규칙 (화면의 `lib/rules/`와 같아야 함)
 - `app/schemas.py`: API가 주고받는 JSON 모양 (약속 문서와 같아야 함)
 - `app/judging/`: 판정. 판서·설명 → 문장 목록 → 찾는 LLM → 인용 검사 → 상태 규칙 → 저장
 - `app/coverage.py`: 판서의 핵심 단어 채움. 카드 글자와 상자 이름이 핵심 단어(또는 다른 표현)와 같으면 셉니다. 90%(소수점 버림)를 채워야 설명을 저장할 수 있고, 빠진 단어는 알려 주지 않고 개수만 돌려줍니다. 기준은 `REQUIRED_PERCENT`
@@ -104,6 +106,7 @@ Neon 콘솔에서 테이블을 직접 고치지 않습니다. 코드와 DB가 �
 - `app/config.py`: `.env` 읽기
 - `app/db.py`: DB 연결과 세션
 - `app/models/content.py`: 콘텐츠 테이블 (시트 1~6)
+- `app/models/account.py`: 계정 테이블 (보호자, 동의 기록, 로그인, 연결 코드)
 - `app/models/usage.py`: 사용 기록 테이블 (수업, 판서, 설명, 쪽지시험, 판정, LLM 호출)
 - `app/models/enums.py`: 상태·종류 칸에 들어갈 수 있는 값
 - `alembic/versions/`: 테이블 변경 기록

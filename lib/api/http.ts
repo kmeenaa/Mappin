@@ -1,11 +1,13 @@
-// 실제 백엔드에 연결한 API. 수업과 쪽지시험은 백엔드를 쓰고,
-// 백엔드에 아직 없는 것(가입, 로그인, 아이 프로필, 이번 주 계획, 동의, 화단, 편지)은 가짜 API를 그대로 쓴다.
+// 실제 백엔드에 연결한 API. 계정과 아이 프로필(backend/account.ts), 수업, 쪽지시험은 백엔드를 쓰고,
+// 백엔드에 아직 없는 것(휴대폰 확인, 이번 주 계획, 화단, 읽은 편지)은 가짜 API를 그대로 쓴다.
 // 나무, 홈 마을, 편지 조건은 서버의 수업과 시험 기록으로 계산한다.
 
 import { z } from "zod";
 import type { ApiClient } from "@/lib/api/client";
 import type { LessonPublic, Quiz, Session } from "@/lib/types";
-import { childIdOf, linkStudent, saveStep, stepOf, studentIdOf } from "@/lib/api/backend/links";
+import { accountApi, readChild } from "@/lib/api/backend/account";
+import { saveStep, stepOf } from "@/lib/api/backend/links";
+import { currentChildId } from "@/lib/api/backend/login";
 import { toBackendBoard, toBoardSaveResult, toQuiz, toQuizItem, toQuizSummary, toSession } from "@/lib/api/backend/mappers";
 import { get, write } from "@/lib/api/backend/request";
 import {
@@ -28,8 +30,6 @@ import {
   type BackendQuizSummary,
 } from "@/lib/api/backend/schemas";
 import { mockApi } from "@/lib/api/mock";
-import { mockCurrentChildId } from "@/lib/api/mock/auth";
-import { mockGetChild } from "@/lib/api/mock/children";
 import { mockSyncToday } from "@/lib/api/mock/clock";
 import { mockLessons } from "@/lib/api/mock/fixtures";
 import { mockGetForest, mockGetUnitMap } from "@/lib/api/mock/unitMap";
@@ -41,42 +41,22 @@ import { lessonOrder } from "@/lib/rules/planView";
 
 const anything = z.unknown();
 
-// --- 아이 ↔ 백엔드 학생 ---
-
-const creatingStudents = new Map<string, Promise<number>>();
-
-// 백엔드에는 로그인이 없으므로, 아이가 처음 쓸 때 학생을 하나 만들고 그 번호를 이 기기에 적어 둔다.
-function studentFor(childId: string): Promise<number> {
-  const linked = studentIdOf(childId);
-  if (linked !== null) return Promise.resolve(linked);
-  let creating = creatingStudents.get(childId);
-  if (!creating) {
-    const { nickname, grade } = mockGetChild(childId);
-    creating = write("POST", "/students", studentSchema, { nickname, grade })
-      .then(({ id }) => {
-        linkStudent(childId, id);
-        return id;
-      })
-      .finally(() => creatingStudents.delete(childId));
-    creatingStudents.set(childId, creating);
-  }
-  return creating;
-}
+// --- 아이: 화면의 아이 id는 백엔드 학생 번호를 글자로 바꾼 것이다 ---
 
 function currentChild(): string {
-  const childId = mockCurrentChildId();
+  const childId = currentChildId();
   if (!childId) throw new Error("먼저 아이를 골라 주세요");
   return childId;
 }
 
 async function readHome(childId: string): Promise<BackendHome> {
-  const home = await get(`/students/${await studentFor(childId)}/home`, homeSchema);
+  const home = await get(`/students/${encodeURIComponent(childId)}/home`, homeSchema);
   mockSyncToday(home.today);
   return home;
 }
 
 async function readQuizzes(childId: string): Promise<BackendQuizSummary[]> {
-  return get(`/students/${await studentFor(childId)}/quizzes`, z.array(quizSummarySchema));
+  return get(`/students/${encodeURIComponent(childId)}/quizzes`, z.array(quizSummarySchema));
 }
 
 // --- 화면의 차시 ↔ 백엔드 차시 ---
@@ -113,7 +93,7 @@ async function screenLessonIdOf(backendId: string): Promise<string> {
 async function readSession(id: string): Promise<Session> {
   const detail = await get(`/sessions/${encodeURIComponent(id)}`, sessionDetailSchema);
   return toSession(detail, {
-    childId: childIdOf(detail.session.student_id),
+    childId: String(detail.session.student_id),
     lessonId: await screenLessonIdOf(detail.session.lesson_id),
     step: stepOf(id),
   });
@@ -167,12 +147,13 @@ function addDays(date: string, days: number): string {
 
 // 나무를 계산할 서버의 기록
 async function readRecords(childId: string): Promise<LearningRecords> {
-  const [home, quizzes] = await Promise.all([readHome(childId), readQuizzes(childId)]);
+  const [home, quizzes, child] = await Promise.all([readHome(childId), readQuizzes(childId), readChild(childId)]);
   return {
     sessions: sessionsFromHome(childId, home, quizzes),
     // 건너뛴 시험으로는 나무가 자라지 않는다
     quizzes: await toQuizSummaries(quizzes.filter((quiz) => quiz.status !== "skipped")),
-    practiceDone: mockGetChild(childId).practiceDoneAt !== null,
+    practiceDone: child.practiceDoneAt !== null,
+    student: child.student,
   };
 }
 
@@ -186,9 +167,10 @@ function savedExplanationId(utteranceId: string): string | null {
 
 export const httpApi: ApiClient = {
   ...mockApi,
+  ...accountApi,
 
   async getLessons() {
-    const childId = mockCurrentChildId();
+    const childId = currentChildId();
     if (!childId) return mockLessons;
     const { lessons } = await readHome(childId);
     return Promise.all(
@@ -202,13 +184,13 @@ export const httpApi: ApiClient = {
   },
 
   async getHomeTasks(childId) {
-    const home = await readHome(childId);
+    const [home, child] = await Promise.all([readHome(childId), readChild(childId)]);
     return computeHomeTasks({
       sessions: sessionsFromHome(childId, home),
       quizzes: await toQuizSummaries(home.due_quizzes),
       lessons: mockLessons,
       weekPlan: mockGetWeekPlan(childId),
-      practiceDone: mockGetChild(childId).practiceDoneAt !== null,
+      practiceDone: child.practiceDoneAt !== null,
     });
   },
 
@@ -243,10 +225,10 @@ export const httpApi: ApiClient = {
   },
 
   async createSession({ childId, lessonId }) {
-    const [studentId, home] = await Promise.all([studentFor(childId), readHome(childId)]);
+    const home = await readHome(childId);
     const match = home.lessons.find((other) => screenLessonId(other) === lessonId);
     if (!match) throw new Error("아직 준비되지 않은 수업이에요");
-    const { id } = await write("POST", "/sessions", sessionSchema, { student_id: studentId, lesson_id: match.id });
+    const { id } = await write("POST", "/sessions", sessionSchema, { student_id: Number(childId), lesson_id: match.id });
     return readSession(String(id));
   },
 
@@ -343,8 +325,7 @@ export const httpApi: ApiClient = {
   },
 
   async devSkipDays(days) {
-    const studentId = await studentFor(currentChild());
-    const { today } = await write("POST", `/dev/students/${studentId}/skip-days`, studentSchema, { days });
+    const { today } = await write("POST", `/dev/students/${currentChild()}/skip-days`, studentSchema, { days });
     mockSyncToday(today);
   },
 
@@ -361,15 +342,5 @@ export const httpApi: ApiClient = {
     const plan = mockGetWeekPlan(childId);
     if (!plan) throw new Error("이번 주 계획을 먼저 짜야 해요");
     return plan;
-  },
-
-  // --- 자료 삭제: 서버에 남아 있는데 지웠다고 알리지 않는다 ---
-
-  async deleteChildData() {
-    throw new Error("서버에 저장된 수업 기록을 지우는 기능은 아직 준비 중이에요");
-  },
-
-  async deleteAccount() {
-    throw new Error("서버에 저장된 수업 기록을 지우는 기능은 아직 준비 중이에요");
   },
 };

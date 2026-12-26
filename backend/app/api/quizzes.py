@@ -213,13 +213,14 @@ def _forget_rate(db: Session, round_no: int, missed: list[int]) -> Decimal:
     return rule.rate if rule is not None else Decimal(0)
 
 
-def _log_speaker(db: Session, spoken: Spoken, speaker: Speaker | None) -> int | None:
+def _log_speaker(db: Session, spoken: Spoken, speaker: Speaker | None, session_id: int) -> int | None:
     """말하는 LLM을 불렀으면 호출 기록을 남기고 그 id를 돌려줍니다."""
     call = spoken.call
     if call is None:
         return None
     response = call.response or {}
     row = LlmCall(
+        session_id=session_id,
         role=LlmRole.SPEAKER,
         model=str(response.get("model") or getattr(speaker, "model", "unknown")),
         prompt_version=str(response.get("prompt_version") or getattr(speaker, "prompt_version", "unknown")),
@@ -471,7 +472,7 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
                 state=answer_states[q],
                 ai_answer=said.answer,
                 ai_reason=said.reason,
-                speaker_call_id=_log_speaker(db, said, llms.speaker),
+                speaker_call_id=_log_speaker(db, said, llms.speaker, session.id),
                 used_fallback=said.used_fallback,
                 revealed_at=now_kst(),
             )
@@ -598,7 +599,7 @@ def re_explain(
             state=state,
             ai_answer=said.answer,
             ai_reason=said.reason,
-            speaker_call_id=_log_speaker(db, said, llms.speaker),
+            speaker_call_id=_log_speaker(db, said, llms.speaker, session.id),
             used_fallback=said.used_fallback,
             revealed_at=now_kst(),
         )

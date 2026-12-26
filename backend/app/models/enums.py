@@ -19,6 +19,16 @@ class QuestionPurpose(StrEnum):
     BASIC = "basic"  # 기본 문제 (수업 당일 아이가 직접 풂, 쪽지시험에는 안 나옴)
 
 
+class ConsentItem(StrEnum):
+    """보호자 동의 항목 (docs/screens.md A3)"""
+
+    TERMS = "terms"  # 서비스 이용약관 (필수)
+    CHILD_DATA = "child_data"  # 아이 개인정보 수집과 이용 (필수)
+    VOICE = "voice"  # 아이 음성 처리
+    RESEARCH = "research"  # 시범 운영 연구 참여
+    FRIENDS_VISIBILITY = "friends_visibility"  # 친구에게 별명 등 보이기
+
+
 class Speaker(StrEnum):
     GUIDE = "guide"  # 안내자
     STUDENT = "student"  # AI 학생

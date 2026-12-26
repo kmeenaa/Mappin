@@ -5,12 +5,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import dev, lessons, quizzes, sessions, students
+from app.api import account, children, dev, lessons, quizzes, sessions, students
 from app.config import get_settings
 from app.db import get_db
 
 app = FastAPI(title="Mappin API", version="0.1.0")
 
+app.include_router(account.router)
+app.include_router(children.router)
+app.include_router(children.connect_router)
 app.include_router(students.router)
 app.include_router(lessons.router)
 app.include_router(sessions.router)
