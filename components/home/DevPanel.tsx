@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
+import { devToolsEnabled } from "@/lib/devTools";
 import {
   STUDENT_ANIMALS,
   STUDENT_ANIMAL_INFO,
@@ -17,7 +18,7 @@ const SKIPS = [-7, -1, 1, 7];
 const CHIP = "rounded-full border-2 px-3 py-1 text-sm";
 
 // 테스트와 시연용 개발자 모드: 선생님 모습, 학생 동물, 날짜를 바로 바꾼다.
-// 개발 서버(npm run dev)에서는 늘 보이고, 배포한 사이트에서는 NEXT_PUBLIC_ENABLE_DEV=true로 빌드했을 때만 보인다.
+// 언제 보이는지는 lib/devTools.ts에서 정한다.
 export function DevPanel({
   childId,
   teacher,
@@ -32,8 +33,7 @@ export function DevPanel({
   const devHour = useTimeStore((s) => s.devHour);
   const setDevHour = useTimeStore((s) => s.setDevHour);
 
-  const enabled = process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_ENABLE_DEV === "true";
-  if (!enabled) return null;
+  if (!devToolsEnabled()) return null;
 
   async function apply(task: () => Promise<unknown>) {
     if (busy) return;
