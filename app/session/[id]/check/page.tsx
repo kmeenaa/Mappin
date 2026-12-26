@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Board, QuizItem, Utterance } from "@/lib/types";
+import { boardWords } from "@/lib/rules/boardWords";
 import { useQuizStore } from "@/stores/quizStore";
 import { SessionShell } from "@/components/session/SessionShell";
 import { MicInput, type ConfirmedUtterance } from "@/components/session/MicInput";
@@ -43,6 +44,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   const [board, setBoard] = useState<Board | null>(null);
   const [showBoard, setShowBoard] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [finishState, setFinishState] = useState<"idle" | "saving" | "error">("idle");
 
   const quiz = useQuizStore((state) => state.quiz);
   const hydrate = useQuizStore((state) => state.hydrate);
@@ -112,8 +114,14 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
 
   async function goNext() {
     if (currentIndex >= (quiz?.items.length ?? 0) - 1) {
-      // 확인 문제를 끝냈다고 알려 둔다. 안 그러면 마무리 화면이 또 확인 문제를 풀라고 한다
-      await finish();
+      // 기본 문제를 끝낸 것으로 저장한다. 저장하지 않으면 홈의 오늘 할 일에 "이어서"로 계속 남는다.
+      setFinishState("saving");
+      try {
+        await finish();
+      } catch {
+        setFinishState("error"); // 이 화면에 남아 다시 누를 수 있다
+        return;
+      }
       router.push(`/session/${sessionId}/done`);
     } else {
       const nextItem = quiz?.items[currentIndex + 1];
@@ -152,7 +160,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     <SessionShell
       layout="stage"
       currentStep="check"
-      saveStatus="saved"
+      saveStatus={finishState === "idle" ? "saved" : finishState}
       onExit={() => router.push("/home")}
     >
       {/* 왼쪽: 확인 문제 카드 */}
@@ -268,7 +276,8 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
         {canAskReExplain ? (
           <div className="shrink-0">
             <MicInput
-              wordHints={[]}
+              sessionId={sessionId}
+              wordHints={boardWords(board)}
               voiceAllowed={voiceAllowed}
               onConfirmed={(confirmed) => handleConfirmed(item.itemId, confirmed)}
             />
@@ -288,7 +297,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
         </p>
       ) : null}
       <div className="absolute right-8 bottom-8">
-        <Button className="h-[55px] whitespace-nowrap" disabled={!resolved} onClick={goNext}>
+        <Button className="h-[55px] whitespace-nowrap" disabled={!resolved || finishState === "saving"} onClick={goNext}>
           {isLast ? copy.check.finishCheck : copy.check.next}
         </Button>
       </div>

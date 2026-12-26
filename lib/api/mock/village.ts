@@ -1,15 +1,19 @@
 import { z } from "zod";
 import { letterSchema, villageSchema } from "@/lib/api/contract";
-import { mockGetChild } from "@/lib/api/mock/children";
 import { mockUnitSummaries } from "@/lib/api/mock/fixtures";
 import { mockBloomedDays, mockGetGarden } from "@/lib/api/mock/garden";
 import { mockGetLetters } from "@/lib/api/mock/letters";
 import { mockGetUnitMap } from "@/lib/api/mock/unitMap";
 import { litLanternsFor, villageStageFor } from "@/lib/rules/village";
-import type { Letter, LessonNode, Quiz, Session, Village } from "@/lib/types";
+import type { Child, Letter, LessonNode, Quiz, Session, Village } from "@/lib/types";
 
 // 나무를 계산할 기록. 가짜 API는 이 기기의 기록을, 실제 연결은 서버의 기록을 넣는다.
-export type LearningRecords = { sessions: Session[]; quizzes: Quiz[]; practiceDone: boolean };
+export type LearningRecords = {
+  sessions: Session[];
+  quizzes: Quiz[];
+  practiceDone: boolean;
+  student: Child["student"]; // 편지를 쓰는 AI 학생
+};
 
 function treesByUnit(childId: string, records: LearningRecords): LessonNode[][] {
   return mockUnitSummaries.filter((u) => u.ready).map((u) => mockGetUnitMap(childId, u.id, records).nodes);
@@ -17,7 +21,7 @@ function treesByUnit(childId: string, records: LearningRecords): LessonNode[][] 
 
 // B5 받은 편지. 학생을 아직 고르지 않았으면 편지도 없다.
 export function lettersFor(childId: string, records: LearningRecords): Letter[] {
-  const { student } = mockGetChild(childId);
+  const { student } = records;
   if (!student) return [];
   const units = treesByUnit(childId, records);
   const letters = mockGetLetters(childId, {

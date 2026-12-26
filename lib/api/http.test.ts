@@ -3,11 +3,23 @@ import { httpApi as api } from "@/lib/api/http";
 import type { Board, Utterance } from "@/lib/types";
 
 // 백엔드 대신 정해 둔 응답을 돌려주고, 무엇을 보냈는지 적어 둔다.
-type Call = { method: string; path: string; body: unknown };
+type Call = { method: string; path: string; body: unknown; token: string | null };
 let calls: Call[] = [];
 let replies: Record<string, unknown>;
 
 const LESSON_C2 = { id: "C2", unit_name: "우리 몸의 구조와 기능", lesson_no: 1 };
+const CHILD = {
+  id: 11,
+  nickname: "별빛",
+  grade: 5,
+  teacher: "boy",
+  pet: { animal: "bear", name: "별이" },
+  has_pin: true,
+  welcomed_at: "2026-12-24T10:00:00+09:00",
+  practice_done_at: "2026-12-24T10:00:00+09:00",
+  voice_allowed: true,
+  friends_allowed: false,
+};
 const COVERAGE = { filled: 1, total: 10, needed: 9, left: 8, passed: false, counted_ids: ["c1"] };
 const QUIZ = {
   quiz_id: 31,
@@ -34,7 +46,8 @@ beforeEach(async () => {
   localStorage.clear();
   calls = [];
   replies = {
-    "POST /students": { id: 11, nickname: "별빛", grade: 5, today: "2026-12-24" },
+    "POST /auth/login": { token: "token-1", expires_at: "2027-01-23T10:00:00+09:00" },
+    "GET /children": [CHILD],
     "GET /students/11/home": {
       today: "2026-12-24",
       lessons: [{ ...LESSON_C2, session_id: null, status: "not_started" }],
@@ -46,13 +59,20 @@ beforeEach(async () => {
   };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (new URL(url).pathname === "/health") return new Response(JSON.stringify({ status: "ok" }));
-    const call = { method: init.method!, path: new URL(url).pathname, body: init.body ? JSON.parse(init.body as string) : undefined };
+    const call = {
+      method: init.method!,
+      path: new URL(url).pathname,
+      body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body as string) : undefined,
+      token: new Headers(init.headers).get("Authorization"),
+    };
     calls.push(call);
     const reply = replies[`${call.method} ${call.path}`];
     if (reply === undefined) return new Response(JSON.stringify({ detail: `없는 주소: ${call.path}` }), { status: 404 });
     return reply instanceof Response ? reply.clone() : new Response(JSON.stringify(reply));
   });
-  await api.selectChild("child-1");
+  await api.login("parent@example.com", "forest-school-1");
+  await api.selectChild("11");
+  calls = [];
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -81,13 +101,14 @@ const explanation = (id: number, text: string, line_id: string | null = null) =>
 });
 
 describe("httpApi", () => {
-  it("동시에 불러도 학생은 한 번만 만들고, 화면의 차시를 백엔드의 차시로 바꿔 수업을 시작한다", async () => {
-    await Promise.all([api.getHomeTask("child-1"), api.getLessons(), api.getHomeTask("child-1")]);
-    const session = await api.createSession({ childId: "child-1", lessonId: "lesson-2-1" });
+  it("동시에 불러도 요청은 나눠 쓰고, 화면의 차시를 백엔드의 차시로 바꿔 수업을 시작한다", async () => {
+    await Promise.all([api.getHomeTask("11"), api.getLessons(), api.getHomeTask("11")]);
+    const session = await api.createSession({ childId: "11", lessonId: "lesson-2-1" });
 
-    expect(calls.filter((c) => c.path === "/students")).toHaveLength(1);
+    expect(calls.filter((c) => c.path === "/children")).toHaveLength(1);
+    expect(calls.every((c) => c.token === "Bearer token-1")).toBe(true);
     expect(calls.find((c) => c.path === "/sessions")?.body).toEqual({ student_id: 11, lesson_id: "C2" });
-    expect(session).toMatchObject({ id: "21", childId: "child-1", lessonId: "lesson-2-1", step: "keywords", finishedAt: null });
+    expect(session).toMatchObject({ id: "21", childId: "11", lessonId: "lesson-2-1", step: "keywords", finishedAt: null });
   });
 
   it("차시의 질문은 백엔드에서, 제목과 쪽수는 화면 자료에서 가져온다", async () => {
@@ -143,6 +164,30 @@ describe("httpApi", () => {
     await api.saveUtterance("21", said({ id: "77" }));
 
     expect(calls.filter((c) => c.path.includes("explanations")).map((c) => c.method)).toEqual(["POST", "PUT", "PUT"]);
+  });
+
+  it("녹음은 그 수업의 차시로 보내고, 아무 말도 안 들렸으면 빈 글로 알린다", async () => {
+    replies["POST /lessons/C2/stt"] = {
+      raw_text: "벼가 있어",
+      text: "뼈가 있어",
+      changes: [{ heard: "벼", word: "뼈", start: 0, end: 1 }],
+    };
+    const audio = new Blob(["소리"], { type: "audio/webm" });
+    const heard = await api.transcribe({ sessionId: "21", audio, words: ["뼈", "근육"] });
+    expect(heard).toEqual({
+      rawText: "벼가 있어",
+      text: "뼈가 있어",
+      changes: [{ original: "벼", corrected: "뼈", start: 0, end: 1 }],
+    });
+    const body = calls.at(-1)?.body as FormData;
+    expect(body.getAll("words")).toEqual(["뼈", "근육"]);
+    expect((body.get("audio") as File).type).toBe("audio/webm");
+
+    replies["POST /lessons/C2/stt"] = new Response(JSON.stringify({ detail: "잘 안 들렸어요." }), { status: 422 });
+    expect(await api.transcribe({ sessionId: "21", audio, words: [] })).toEqual({ rawText: "", text: "", changes: [] });
+
+    replies["POST /lessons/C2/stt"] = new Response(JSON.stringify({ detail: "글로 써 줄래?" }), { status: 503 });
+    await expect(api.transcribe({ sessionId: "21", audio, words: [] })).rejects.toThrow("글로 써 줄래?");
   });
 
   it("질문받기의 답은 물어본 선과 함께 저장되고 다시 불러와도 답으로 남는다", async () => {
@@ -244,17 +289,15 @@ describe("httpApi", () => {
   });
 
   it("아직 볼 날이 안 된 시험은 오늘 할 일로 보여주지 않는다", async () => {
-    await api.markPracticeDone("child-1");
     replies["GET /students/11/quizzes"] = [QUIZ];
-    await api.createWeekPlan("child-1");
-    expect(await api.getHomeTask("child-1")).toMatchObject({ kind: "lesson", lessonId: "lesson-2-1" });
+    await api.createWeekPlan("11");
+    expect(await api.getHomeTask("11")).toMatchObject({ kind: "lesson", lessonId: "lesson-2-1" });
 
     replies["GET /students/11/home"] = { ...(replies["GET /students/11/home"] as object), due_quizzes: [QUIZ] };
-    expect(await api.getHomeTask("child-1")).toMatchObject({ kind: "quiz", quizId: "31" });
+    expect(await api.getHomeTask("11")).toMatchObject({ kind: "quiz", quizId: "31" });
   });
 
   it("홈의 할 일, 숲, 홈 마을, 편지는 서버의 수업과 시험 기록으로 만든다", async () => {
-    await api.markPracticeDone("child-1");
     const done = (round_no: number) => ({ ...QUIZ, quiz_id: 30 + round_no, round_no, status: "done" });
     const basic = { ...QUIZ, quiz_id: 30, round_no: 0, kind: "basic", due_date: "2026-12-24", status: "done" };
     replies["GET /students/11/home"] = {
@@ -262,11 +305,11 @@ describe("httpApi", () => {
       lessons: [{ ...LESSON_C2, session_id: 21, status: "done" }],
       due_quizzes: [QUIZ],
     };
-    const firstNode = async () => (await api.getForest("child-1")).units.flatMap((unit) => unit.nodes)[0];
+    const firstNode = async () => (await api.getForest("11")).units.flatMap((unit) => unit.nodes)[0];
 
     replies["GET /students/11/quizzes"] = [basic, QUIZ];
-    await api.createWeekPlan("child-1");
-    expect((await api.getHomeTasks("child-1"))[0]).toMatchObject({ kind: "quiz", quizId: "31" });
+    await api.createWeekPlan("11");
+    expect((await api.getHomeTasks("11"))[0]).toMatchObject({ kind: "quiz", quizId: "31" });
     expect(await firstNode()).toMatchObject({ lessonId: "lesson-2-1", tree: "sprout", grewToday: true });
 
     // 어제 끝낸 수업은 오늘 자란 나무가 아니다
@@ -276,16 +319,15 @@ describe("httpApi", () => {
     // 건너뛴 시험으로는 자라지 않는다
     replies["GET /students/11/quizzes"] = [basic, { ...done(1), status: "skipped" }];
     expect(await firstNode()).toMatchObject({ tree: "sprout" });
-    expect(await api.getVillage("child-1")).toMatchObject({ villageStage: 0, fruitTrees: 0 });
+    expect(await api.getVillage("11")).toMatchObject({ villageStage: 0, fruitTrees: 0 });
 
     replies["GET /students/11/quizzes"] = [basic, done(1), done(2), done(3)];
-    expect(await api.getVillage("child-1")).toMatchObject({ villageStage: 1, fruitTrees: 1 });
+    expect(await api.getVillage("11")).toMatchObject({ villageStage: 1, fruitTrees: 1 });
 
     // 열매 나무 편지(2번)는 다음 날 온다
-    await api.createStudent("child-1", "bear", "별이").catch(() => {}); // 이미 고른 아이면 그대로 쓴다
-    expect(await api.getLetters("child-1")).toEqual([]);
+    expect(await api.getLetters("11")).toEqual([]);
     replies["GET /students/11/home"] = { ...(replies["GET /students/11/home"] as object), today: "2026-12-25" };
-    expect(await api.getLetters("child-1")).toMatchObject([{ no: 2, arrivedOn: "2026-12-25" }]);
+    expect(await api.getLetters("11")).toMatchObject([{ no: 2, arrivedOn: "2026-12-25" }]);
   });
 
   it("칠판에 놓지 않은 카드인지도 함께 보내고, 다시 불러와도 남는다", async () => {
@@ -311,10 +353,5 @@ describe("httpApi", () => {
     await expect(api.startQuiz("31")).rejects.toThrow("2026-12-25부터 볼 수 있는 쪽지시험입니다.");
     replies["POST /quizzes/31/start"] = new Response(JSON.stringify({ detail: [{ loc: ["body"], msg: "bad" }] }), { status: 422 });
     await expect(api.startQuiz("31")).rejects.toThrow("잠깐 문제가 생겼어요");
-  });
-
-  it("서버의 기록을 지우지 못하는데 지웠다고 하지 않는다", async () => {
-    await expect(api.deleteChildData("child-1")).rejects.toThrow("준비 중");
-    await expect(api.deleteAccount()).rejects.toThrow("준비 중");
   });
 });

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
 import { setMicBusy } from "@/lib/sound/sfx";
-import { correctTranscript, type ChangedWord } from "@/lib/rules/voiceCorrection";
+import { joinHeard, moveChanges, revertChange, type ChangedWord, type HeardText } from "@/lib/rules/heardText";
 
-const MAX_SEGMENT_SECONDS = 60; // 한 번에 최대 60초. 길어지면 저장하고 이어서 녹음 (docs/screens.md C3).
+const MAX_SEGMENT_SECONDS = 60; // 녹음 한 개는 최대 60초. 길어지면 끊고 바로 이어서 녹음 (docs/screens.md C3).
 const MAX_FAILS_BEFORE_TEXT_FIRST = 2; // 2번 실패하면 글 입력을 먼저 보여준다.
-const STOP_FALLBACK_MS = 1500; // 그만 말하기를 눌러도 브라우저가 끝을 알리지 않을 때 직접 마무리하는 시간.
+const NOTHING_HEARD: HeardText = { rawText: "", text: "", changes: [] };
 
 export type VoiceState = "idle" | "permission" | "listening" | "transcribing" | "confirm" | "failed";
 
@@ -17,34 +18,19 @@ export type ConfirmedUtterance = {
   input: "voice" | "text";
 };
 
-// 표준 lib.dom에는 없는 최소한의 모양만 선언한다.
-type SpeechRecognitionLike = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  start: () => void;
-  stop: () => void;
-  onstart: (() => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onend: (() => void) | null;
-};
-
-function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-/** 음성을 허락했고 이 브라우저가 음성 인식을 지원하는지 */
+/** 음성을 허락했고 이 브라우저가 녹음을 지원하는지 */
 export function isVoiceAvailable(voiceAllowed: boolean): boolean {
-  return voiceAllowed && getSpeechRecognitionCtor() !== null;
+  return (
+    voiceAllowed &&
+    typeof window !== "undefined" &&
+    typeof window.MediaRecorder !== "undefined" &&
+    typeof navigator.mediaDevices?.getUserMedia === "function"
+  );
 }
 
 type Options = {
+  /** 지금 수업. 서버가 이 수업의 차시에 맞춰 받아 적는다 */
+  sessionId: string;
   /** 아이가 이미 쓴 카드/상자/선의 말. 비슷한 소리를 이 목록으로만 바꾼다 (3-6). */
   wordHints: string[];
   voiceAllowed: boolean;
@@ -52,27 +38,61 @@ type Options = {
   onFallbackToText: () => void;
 };
 
+function turnOff(stream: MediaStream) {
+  stream.getTracks().forEach((track) => track.stop());
+}
+
+// 마이크 하나로 이어서 녹음한다. 60초마다 새 조각을 만들고, 소리는 글로 바꾼 뒤 남기지 않는다.
+class Recording {
+  private parts: Promise<Blob>[] = [];
+  private recorder: MediaRecorder;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private stream: MediaStream) {
+    this.recorder = this.startPart();
+  }
+
+  private startPart(): MediaRecorder {
+    const recorder = new MediaRecorder(this.stream);
+    const chunks: Blob[] = [];
+    this.parts.push(
+      new Promise((resolve) => {
+        recorder.ondataavailable = (event) => chunks.push(event.data);
+        recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
+      }),
+    );
+    recorder.start();
+    this.timer = setTimeout(() => {
+      // 새 조각을 먼저 시작해서 사이의 말이 빠지지 않게 한다
+      const previous = this.recorder;
+      this.recorder = this.startPart();
+      previous.stop();
+    }, MAX_SEGMENT_SECONDS * 1000);
+    return recorder;
+  }
+
+  /** 녹음을 끝내고 마이크를 끈 뒤 조각들을 돌려준다 */
+  async finish(): Promise<Blob[]> {
+    clearTimeout(this.timer);
+    if (this.recorder.state !== "inactive") this.recorder.stop();
+    turnOff(this.stream);
+    return Promise.all(this.parts);
+  }
+}
+
 // 말하기의 상태 흐름. 어떤 모양으로 보여줄지는 쓰는 쪽이 정한다 (MicInput 버튼들, 대사창 아이콘).
-export function useVoiceInput({ wordHints, voiceAllowed, onFallbackToText }: Options) {
+export function useVoiceInput({ sessionId, wordHints, voiceAllowed, onFallbackToText }: Options) {
   const canUseVoice = isVoiceAvailable(voiceAllowed);
   const [state, setState] = useState<VoiceState>("idle");
-  const [draftText, setDraftText] = useState("");
-  const [changed, setChanged] = useState<ChangedWord[]>([]);
+  const [heard, setHeard] = useState<HeardText>(NOTHING_HEARD);
+  const [draft, setDraft] = useState<{ text: string; changed: ChangedWord[] }>({ text: "", changed: [] });
+  /** 서버가 알려준 실패 이유. 없으면 화면의 기본 문구를 쓴다 */
+  const [failReason, setFailReason] = useState<string | null>(null);
 
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const rawBufferRef = useRef("");
+  const recordingRef = useRef<Recording | null>(null);
   const failCountRef = useRef(0);
-  const segmentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const continueRecordingRef = useRef(false);
-  const stopFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const finishRef = useRef<(() => void) | null>(null);
-  const fallbackRef = useRef(onFallbackToText);
-  const hintsRef = useRef(wordHints);
-
-  useEffect(() => {
-    fallbackRef.current = onFallbackToText;
-    hintsRef.current = wordHints;
-  });
+  // 말하기를 시작하거나 그만둘 때마다 올린다. 번호가 달라졌으면 늦게 온 결과를 버린다.
+  const turnRef = useRef(0);
 
   // 마이크가 듣는 동안에는 효과음을 멈춘다. 소리가 음성 인식에 섞이면 안 된다.
   useEffect(() => {
@@ -80,148 +100,107 @@ export function useVoiceInput({ wordHints, voiceAllowed, onFallbackToText }: Opt
     return () => setMicBusy(false);
   }, [state]);
 
-  // 화면을 떠날 때 녹음과 타이머를 정리한다.
+  // 화면을 떠날 때 마이크를 끄고, 아직 안 온 결과는 버린다.
   useEffect(() => {
     return () => {
-      if (segmentTimerRef.current) clearTimeout(segmentTimerRef.current);
-      if (stopFallbackRef.current) clearTimeout(stopFallbackRef.current);
-      finishRef.current = null;
-      recognitionRef.current?.stop();
+      turnRef.current += 1;
+      void recordingRef.current?.finish();
+      recordingRef.current = null;
     };
   }, []);
 
-  function clearSegmentTimer() {
-    if (segmentTimerRef.current) clearTimeout(segmentTimerRef.current);
-  }
-
-  function clearStopFallback() {
-    if (stopFallbackRef.current) clearTimeout(stopFallbackRef.current);
-    stopFallbackRef.current = null;
-  }
-
-  function scheduleStopFallback() {
-    clearStopFallback();
-    stopFallbackRef.current = setTimeout(() => finishRef.current?.(), STOP_FALLBACK_MS);
-  }
-
   function giveUpToText() {
     setState("idle");
-    fallbackRef.current();
+    onFallbackToText();
   }
 
-  function start() {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      giveUpToText();
-      return;
-    }
+  function fail(reason: string | null) {
+    failCountRef.current += 1;
+    setFailReason(reason);
+    if (failCountRef.current >= MAX_FAILS_BEFORE_TEXT_FIRST) giveUpToText();
+    else setState("failed");
+  }
+
+  async function start() {
+    turnRef.current += 1;
+    const turn = turnRef.current;
     setState("permission");
-    const recognition = new Ctor();
-    recognition.lang = "ko-KR";
-    // 말을 멈출 때까지 계속 듣는다. 끝내는 건 아이가 누르는 "그만 말하기"이거나 60초 제한이다.
-    recognition.continuous = true;
-    recognition.interimResults = true;
-
-    let sessionText = "";
-    let ended = false;
-
-    // 이 녹음 한 번을 마무리한다. 몇 번 불려도 한 번만 처리한다.
-    function finish() {
-      if (ended) return;
-      ended = true;
-      clearSegmentTimer();
-      clearStopFallback();
-      if (sessionText.trim()) {
-        rawBufferRef.current = rawBufferRef.current ? `${rawBufferRef.current} ${sessionText.trim()}` : sessionText.trim();
-      }
-
-      if (continueRecordingRef.current) {
-        continueRecordingRef.current = false;
-        start();
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (turn !== turnRef.current) {
+        turnOff(stream);
         return;
       }
-
-      if (!rawBufferRef.current) {
-        failCountRef.current += 1;
-        if (failCountRef.current >= MAX_FAILS_BEFORE_TEXT_FIRST) giveUpToText();
-        else setState("failed");
-        return;
-      }
-
-      const result = correctTranscript(rawBufferRef.current, hintsRef.current);
-      setDraftText(result.correctedText);
-      setChanged(result.changed);
-      setState("confirm");
-    }
-    finishRef.current = finish;
-
-    recognition.onstart = () => {
+      recordingRef.current = new Recording(stream);
       setState("listening");
-      clearSegmentTimer();
-      segmentTimerRef.current = setTimeout(() => {
-        continueRecordingRef.current = true;
-        recognition.stop();
-        scheduleStopFallback();
-      }, MAX_SEGMENT_SECONDS * 1000);
-    };
-
-    recognition.onresult = (event) => {
-      sessionText = Array.from(event.results)
-        .map((result) => result[0]?.transcript ?? "")
-        .join(" ");
-    };
-
-    recognition.onerror = (event) => {
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        ended = true;
-        clearSegmentTimer();
-        clearStopFallback();
-        giveUpToText();
-      }
-      // 그 밖의 오류(말이 없음 등)는 곧 오는 onend에서 "다시 말해줘"로 이어진다.
-    };
-
-    recognition.onend = finish;
-
-    recognitionRef.current = recognition;
-    recognition.start();
+    } catch {
+      // 허락하지 않았거나, 마이크가 없거나, 녹음을 시작하지 못했다
+      if (stream) turnOff(stream);
+      if (turn === turnRef.current) giveUpToText();
+    }
   }
 
-  function stop() {
-    // 누르는 즉시 화면이 바뀌어야 한다. 브라우저가 끝났다는 신호를 안 주면 직접 마무리한다.
+  async function stop() {
+    const recording = recordingRef.current;
+    if (!recording) return;
+    recordingRef.current = null;
+    const turn = turnRef.current;
     setState("transcribing");
-    clearSegmentTimer();
-    recognitionRef.current?.stop();
-    scheduleStopFallback();
+    try {
+      const parts = await recording.finish();
+      const result = joinHeard(
+        await Promise.all(parts.map((audio) => api.transcribe({ sessionId, audio, words: wordHints }))),
+      );
+      if (turn !== turnRef.current) return;
+      if (!result.text) {
+        fail(null);
+        return;
+      }
+      setHeard(result);
+      setDraft({ text: result.text, changed: result.changes });
+      setState("confirm");
+    } catch (error) {
+      if (turn === turnRef.current) fail(error instanceof Error ? error.message : null);
+    }
+  }
+
+  function setDraftText(text: string) {
+    setDraft((current) => ({ text, changed: moveChanges(current.text, text, current.changed) }));
   }
 
   function revertChangedWord(word: ChangedWord) {
-    setDraftText((current) => current.replace(word.corrected, word.original));
-    setChanged((prev) => prev.filter((w) => w !== word));
+    setDraft((current) => {
+      const { text, changes } = revertChange(current.text, current.changed, word);
+      return { text, changed: changes };
+    });
+  }
+
+  function reset() {
+    turnRef.current += 1;
+    setHeard(NOTHING_HEARD);
+    setDraft({ text: "", changed: [] });
+    setState("idle");
   }
 
   /** 확인한 말을 돌려주고 처음 상태로 돌아간다 */
   function confirm(): ConfirmedUtterance {
-    const utterance: ConfirmedUtterance = {
-      rawText: rawBufferRef.current,
-      correctedText: draftText,
-      confirmedText: draftText,
-      input: "voice",
-    };
-    rawBufferRef.current = "";
-    setDraftText("");
-    setChanged([]);
-    setState("idle");
-    return utterance;
+    reset();
+    return { rawText: heard.rawText, correctedText: heard.text, confirmedText: draft.text, input: "voice" };
   }
 
-  /** 말하기를 그만두고 처음 상태로 돌아간다 (실패 뒤 "글로 쓰기" 등) */
-  function cancel() {
-    rawBufferRef.current = "";
-    setDraftText("");
-    setChanged([]);
-    setState("idle");
-  }
-
-  return { canUseVoice, state, draftText, setDraftText, changed, start, stop, revertChangedWord, confirm, cancel };
+  return {
+    canUseVoice,
+    state,
+    failReason,
+    draftText: draft.text,
+    setDraftText,
+    changed: draft.changed,
+    start,
+    stop,
+    revertChangedWord,
+    confirm,
+    /** 말하기를 그만두고 처음 상태로 돌아간다 (실패 뒤 "글로 쓰기" 등) */
+    cancel: reset,
+  };
 }

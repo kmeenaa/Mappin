@@ -18,8 +18,16 @@ erDiagram
     relation ||--o{ question_relation : ""
     question ||--o{ misconception : "흔한 오개념"
 
+    %% ---------- 계정 ----------
+    guardian ||--o{ student : "아이"
+    guardian ||--o{ consent : "동의 기록"
+    guardian ||--o{ login_session : "로그인한 기기"
+    student |o--o{ login_session : "아이 기기"
+    student ||--o| connect_code : "기기 연결 코드"
+
     %% ---------- 사용 기록 ----------
     student ||--o{ teaching_session : "수업함"
+    teaching_session |o--o{ llm_call : "LLM 호출"
     lesson ||--o{ teaching_session : ""
     teaching_session ||--o{ board_snapshot : "판서 저장"
     teaching_session ||--o{ explanation : "설명"
@@ -105,10 +113,51 @@ erDiagram
         text prd_ref "PRD 절"
     }
 
+    guardian {
+        bigint id PK
+        text name "보호자 이름"
+        text email UK "소문자"
+        text password_hash
+        timestamptz created_at
+    }
+    consent {
+        bigint id PK
+        bigint guardian_id FK
+        text item "terms | child_data | voice | research | friends_visibility"
+        boolean agreed
+        text version "보여 준 문서의 버전"
+        timestamptz created_at
+    }
+    login_session {
+        bigint id PK
+        text token_hash UK
+        bigint guardian_id FK
+        bigint student_id FK "아이 기기면 그 아이, 보호자 기기면 비움"
+        timestamptz guardian_until "아이 기기에서 보호자 기능을 쓸 수 있는 시각"
+        timestamptz expires_at "30일 뒤"
+        timestamptz created_at
+    }
+    connect_code {
+        bigint student_id PK, FK
+        text code UK "숫자 6자리"
+        timestamptz expires_at "10분 뒤"
+    }
+    attempt_limit {
+        text key PK "무엇을 넣어 봤는지 (이메일은 해시)"
+        int tries
+        timestamptz started_at
+    }
     student {
         bigint id PK
+        bigint guardian_id FK "시험용 학생은 비움"
         text nickname
         int grade "학년"
+        text teacher "고른 선생님 모습"
+        text pin_hash "아이 비밀번호 4자리의 해시"
+        text pet_animal "가르치는 AI 학생의 동물"
+        text pet_name "AI 학생의 이름"
+        timestamptz welcomed_at "첫 안내를 본 시각"
+        timestamptz practice_done_at "튜토리얼을 마치거나 건너뛴 시각"
         int day_offset "팀용 날짜 건너뛰기 (기본 0)"
         timestamptz created_at
     }
@@ -203,6 +252,7 @@ erDiagram
     }
     llm_call {
         bigint id PK
+        bigint session_id FK "수업을 지우면 함께 지움"
         text role "finder | speaker"
         text model
         text prompt_version
@@ -226,6 +276,16 @@ erDiagram
 "떠올리기 질문 1~3", "다른 표현", "잘못 들릴 수 있는 말"처럼 개수가 적고 따로 검색할 일이 없는 값은 별도 테이블로 나누지 않고 배열(`text[]`)로 넣었습니다. 객관식 선택지 1~4도 같은 이유로 `jsonb` 한 칸에 담습니다(예: `{"1": "벼 → 개구리 → 뱀", ...}`).
 
 시트 7 "검증 사례"는 DB에 넣지 않고 테스트 코드에서 파일로 읽는 것을 권합니다. 서비스가 쓰는 데이터가 아니라 판정 로직을 시험하는 데이터이기 때문입니다.
+
+### 계정
+
+보호자 한 명이 아이 여러 명을 둡니다. 비밀번호, 아이 비밀번호, 로그인 토큰은 원본이 아니라 해시만 저장합니다. 아이의 실명, 생년월일, 학교는 묻지도 저장하지도 않습니다.
+
+`consent`는 바꿀 때마다 한 줄씩 쌓고 고치지 않습니다. 항목마다 마지막 줄이 지금 상태입니다. 그래서 언제 어떤 문서에 동의했는지 모두 남습니다.
+
+연결 코드로 들어온 아이 기기는 `login_session.student_id`에 그 아이가 적혀 있어서 그 아이만 볼 수 있습니다. `attempt_limit`은 비밀번호와 코드를 10분 안에 너무 많이 넣어 보는 것을 막습니다.
+
+보호자를 지우면(탈퇴) 아이, 수업, 시험, 동의 기록, 로그인까지 함께 지워집니다. `llm_call`에는 아이의 말이 들어 있으므로 `session_id`를 두어 수업과 함께 지웁니다.
 
 ### 수업과 판서
 
@@ -259,11 +319,11 @@ erDiagram
 
 ## 이번 주에는 넣지 않은 것
 
-친구, 꽃밭·나무, 주간 계획(하루 최대 시험 수, 옮길 수 있는 범위 계산), 보호자 동의, 질문받기(Q1)는 테이블을 만들지 않았습니다.
+친구, 꽃밭·나무, 주간 계획(하루 최대 시험 수, 옮길 수 있는 범위 계산), 질문받기(Q1)는 테이블을 만들지 않았습니다.
 
 ## 팀과 정해야 ERD가 바뀌는 것
 
-1. **로그인 방식**: 보호자 계정이 있으면 `guardian` 테이블이 생기고 `student`가 그 아래로 들어갑니다. 지금은 닉네임만 있는 학생으로 두었습니다.
+1. **보호자 확인 방법**: 로그인은 이메일과 비밀번호로 만들었습니다. 보호자가 맞는지 확인하는 방법(문자 등)은 아직 정하지 않아 저장하는 칸이 없습니다.
 2. **문항 유형**: 한 가지로 통일되면 `qtype`과 `choices`를 정리할 수 있습니다.
 3. **고정 문장을 찾는 키**: 시트 6에는 백엔드가 문장을 찾을 고유 코드 칸이 없습니다. 지금은 `상황 + 단계`로 찾지만, 기획팀에 `코드` 칸(예: `board_stuck_1`)을 하나 추가해 달라고 요청하는 것이 안전합니다.
 4. **관계의 단어 A·B**: 지금은 글자 그대로 저장합니다. `keyword`를 가리키게(외래 키) 만들 수도 있지만, 시트에서 단어 철자가 조금만 달라도 불러오기가 실패하므로 이번 주에는 글자로 두고 불러올 때 검사만 합니다.

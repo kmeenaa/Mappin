@@ -48,7 +48,7 @@ def _created_at() -> Mapped[datetime]:
 
 
 class Student(Base):
-    """학생. 로그인 방식(보호자 계정 여부)이 정해지면 바뀔 수 있습니다."""
+    """아이 프로필(화면의 '선생님'). 아이가 가르치는 AI 학생은 pet_으로 시작하는 칸에 둡니다."""
 
     __tablename__ = "student"
 
@@ -57,6 +57,14 @@ class Student(Base):
     grade: Mapped[int | None] = mapped_column(SmallInteger)  # 학년
     # 팀 시연용 날짜 건너뛰기: 서버의 '오늘' = 실제 날짜 + day_offset일
     day_offset: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # 로그인이 생기기 전에 만든 시험용 학생은 보호자가 없습니다.
+    guardian_id: Mapped[int | None] = mapped_column(ForeignKey("guardian.id", ondelete="CASCADE"), index=True)
+    teacher: Mapped[str] = mapped_column(String(20), server_default="boy")  # 고른 선생님 모습
+    pin_hash: Mapped[str | None] = mapped_column(Text)  # 아이 비밀번호 4자리의 해시
+    pet_animal: Mapped[str | None] = mapped_column(String(20))
+    pet_name: Mapped[str | None] = mapped_column(String(8))
+    welcomed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 첫 안내를 본 시각
+    practice_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 튜토리얼을 마치거나 건너뜀
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -172,6 +180,10 @@ class LlmCall(Base):
     __tablename__ = "llm_call"
 
     id: Mapped[int] = _id()
+    # 보낸 내용에 아이의 말이 들어 있어서, 수업을 지우면 이 기록도 함께 지웁니다.
+    session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("teaching_session.id", ondelete="CASCADE"), index=True
+    )
     role: Mapped[LlmRole] = mapped_column(enum_type(LlmRole, "llm_role"))
     model: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str] = mapped_column(Text)

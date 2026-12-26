@@ -22,6 +22,7 @@ import type {
   WeekPlan,
 } from "@/lib/types";
 import type { StudentAnimal } from "@/content/students";
+import type { HeardText } from "@/lib/rules/heardText";
 
 // A3에서 받는 선택 항목. 필수 항목(terms, childData)은 모두 켜져야 가입을 끝낼 수 있다.
 export type ConsentSelections = {
@@ -101,6 +102,11 @@ export type ApiClient = {
   setSessionStep(sessionId: string, step: LessonStep): Promise<Session>;
   /** 확인한 말 저장. 아이가 확인한 문장만 보낸다 (C3, 3-6). */
   saveUtterance(sessionId: string, utterance: Utterance): Promise<Session>;
+  /**
+   * 녹음을 글로 바꾼다 (POST /lessons/{id}/stt). 비슷한 소리는 words(아이가 판서에 쓴 말) 안에서만 고친다.
+   * 아무 말도 안 들렸으면 빈 글을 돌려준다. 음성은 어디에도 저장하지 않는다.
+   */
+  transcribe(input: { sessionId: string; audio: Blob; words: string[] }): Promise<HeardText>;
   /** 수업을 끝내고 기본 문제 + 1회차 쪽지시험을 만든다 (POST /sessions/{id}/finish). */
   finishSession(sessionId: string): Promise<FinishSessionResult>;
 

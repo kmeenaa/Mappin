@@ -75,6 +75,7 @@ import {
   mockSetPlanDay,
   mockSetRestApproval,
 } from "@/lib/api/mock/weekPlan";
+import { CONSENT_VERSION } from "@/lib/consentVersion";
 import { computeHomeTask, computeHomeTasks } from "@/lib/rules/homeStatus";
 import {
   mockCreateQuizzesForSession,
@@ -98,15 +99,17 @@ function delay<T>(value: T, ms = 80): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value), ms));
 }
 
-const CONSENT_VERSION = "검토 전 예시";
-
 function recordsOf(childId: string): LearningRecords {
+  const { practiceDoneAt, student } = mockGetChild(childId);
   return {
     sessions: mockGetSessionsForChild(childId),
     quizzes: mockGetQuizzesForChild(childId),
-    practiceDone: mockGetChild(childId).practiceDoneAt !== null,
+    practiceDone: practiceDoneAt !== null,
+    student,
   };
 }
+
+const MOCK_HEARD = "가짜 음성 인식이에요. 서버에 연결하면 말한 대로 적혀요";
 
 export const mockApi: ApiClient = {
   async getChildren() {
@@ -301,6 +304,11 @@ export const mockApi: ApiClient = {
   async saveUtterance(sessionId, utterance) {
     const session = await delay(mockAddUtterance(sessionId, utterance));
     return sessionSchema.parse(session);
+  },
+
+  // 가짜 데이터로 볼 때는 소리를 어디로도 보내지 않고 정해 둔 글을 돌려준다.
+  async transcribe() {
+    return delay({ rawText: MOCK_HEARD, text: MOCK_HEARD, changes: [] });
   },
 
   async finishSession(sessionId) {
