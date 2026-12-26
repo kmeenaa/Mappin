@@ -210,6 +210,18 @@ describe("httpApi", () => {
     expect((await api.getSession("21")).step).toBe("explain");
   });
 
+  it("노트에 단어만 쓰고 나갔으면 노트에서, 칠판에 카드를 놓았으면 판서에서 이어 한다", async () => {
+    const saved = (placed: boolean) => ({
+      version: 1,
+      data: { cards: [{ id: "c1", text: "뼈", memo: null, x: 0, y: 0, placed }], boxes: [], lines: [] },
+      saved_at: "2026-12-24T10:00:00+09:00",
+    });
+    replies["GET /sessions/21"] = sessionDetail({ board: saved(false) });
+    expect((await api.getSession("21")).step).toBe("keywords");
+    replies["GET /sessions/21"] = sessionDetail({ board: saved(true) });
+    expect((await api.getSession("21")).step).toBe("board");
+  });
+
   it("시험의 채점 결과와 되묻기를 화면 모양으로 바꾼다", async () => {
     replies["GET /quizzes/31"] = {
       ...QUIZ,
