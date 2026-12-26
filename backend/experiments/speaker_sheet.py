@@ -76,7 +76,9 @@ def make(only: list[str] | None = None, seed: int = 20261223) -> None:
         for text in __doc__.split("평가 기준")[1].strip().splitlines():
             guide.append([text])
         guide.append([])
-        guide.append(["다른 평가자와 점수를 의논하지 말고 혼자 매겨 주세요. 어느 모델의 말인지는 가려져 있습니다."])
+        hidden = "모두 같은 모델의 답입니다." if only and len(only) == 1 else "어느 모델의 말인지는 가려져 있습니다."
+        guide.append([f"다른 평가자와 점수를 의논하지 말고 혼자 매겨 주세요. {hidden}"])
+        guide.append(["'AI 학생의 배운 정도'가 틀림·모름이면 AI 학생이 틀린 답을 하는 것이 맞습니다. 답이 틀린 것은 감점하지 마세요."])
         guide.column_dimensions["A"].width = 100
         wb.save(OUT / f"말하는LLM_사람평가_평가자{rater}.xlsx")
     (OUT / "key.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
