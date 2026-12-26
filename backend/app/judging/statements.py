@@ -23,8 +23,12 @@ class Statement:
 
 
 def board_texts(board: dict) -> list[str]:
-    """판서 JSON 하나를 문장들로 바꿉니다. 선 → 상자 → 카드 메모 순서, 같은 문장은 한 번만."""
-    cards = {c["id"]: c for c in board.get("cards", [])}
+    """판서 JSON 하나를 문장들로 바꿉니다. 선 → 상자 → 카드 메모 순서, 같은 문장은 한 번만.
+
+    아직 칠판에 놓지 않은 카드(placed가 false)는 가르친 것이 아니라서 뺍니다.
+    """
+    waiting = {c["id"] for c in board.get("cards", []) if not c.get("placed", True)}
+    cards = {c["id"]: c for c in board.get("cards", []) if c["id"] not in waiting}
     boxes = {b["id"]: b for b in board.get("boxes", [])}
 
     def name(node_id: str) -> str:
@@ -36,6 +40,8 @@ def board_texts(board: dict) -> list[str]:
 
     texts: list[str] = []
     for line in board.get("lines", []):
+        if line["from"] in waiting or line["to"] in waiting:
+            continue
         label = (line.get("label") or "").strip()
         start = "<-" if line.get("direction") == "both" else "-"
         arrow = f" {start}{label}-> " if label else f" {start}> "

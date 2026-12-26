@@ -16,6 +16,11 @@ def normalize(text: str) -> str:
     return _IGNORED.sub("", text)
 
 
+def split_words(text: str) -> list[str]:
+    """띄어쓰기와 문장부호로 나눈 낱말들."""
+    return [word for word in _IGNORED.split(text) if word]
+
+
 @dataclass(frozen=True)
 class Quote:
     """확인을 통과한 인용. pos = (몇 번째 문장, 그 문장 안의 위치). 클수록 나중에 한 말."""

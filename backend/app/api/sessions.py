@@ -112,7 +112,8 @@ def read_session(session_id: int, db: Session = Depends(get_db)) -> SessionDetai
 def save_board(session_id: int, board: Board, db: Session = Depends(get_db)) -> BoardSaved:
     """판서 전체를 저장합니다. 이전 판서와 같으면 새 버전을 만들지 않으니 자주 보내도 됩니다.
 
-    응답의 coverage로 핵심 단어를 몇 개 채웠는지 알려 줍니다. 90%를 채워야 설명으로 넘어갈 수 있습니다.
+    노트(C1)에서도 씁니다. 아직 칠판에 놓지 않은 카드는 placed를 false로 보냅니다.
+    응답의 coverage로 수업 준비 바를 움직입니다. 90%를 채워야 설명으로 넘어갈 수 있습니다.
     """
     session = get_session(db, session_id, lock=True)
     data = board.model_dump(mode="json", by_alias=True)
@@ -137,7 +138,7 @@ def add_explanation(
 
     질문받기(AI 학생이 판서의 선 하나를 물음)에 대한 답이면 그 선의 id를 line_id로 보냅니다.
 
-    판서에 핵심 단어를 90% 이상 채워야 설명할 수 있습니다. 모자라면 409로 몇 개 더 필요한지 알려 줍니다.
+    핵심 단어를 90% 이상 써야 설명할 수 있습니다. 모자라면 409이고, 남은 개수는 말하지 않습니다.
     """
     session = get_session(db, session_id)
     if session.status == SessionStatus.DONE:
@@ -146,8 +147,7 @@ def add_explanation(
     if not coverage.passed:
         raise HTTPException(
             409,
-            f"교과서에서 중요한 낱말을 {coverage.left}개 더 찾아 카드로 써 볼까? "
-            f"(지금 {coverage.filled}개, 설명하려면 {coverage.needed}개)",
+            "교과서를 다시 살펴보고 낱말을 더 써 볼까요?",
         )
     explanation = Explanation(
         session_id=session_id,

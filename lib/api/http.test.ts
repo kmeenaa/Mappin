@@ -252,6 +252,52 @@ describe("httpApi", () => {
     expect(await api.getHomeTask("child-1")).toMatchObject({ kind: "quiz", quizId: "31" });
   });
 
+  it("홈의 할 일, 숲, 홈 마을, 편지는 서버의 수업과 시험 기록으로 만든다", async () => {
+    await api.markPracticeDone("child-1");
+    const done = (round_no: number) => ({ ...QUIZ, quiz_id: 30 + round_no, round_no, status: "done" });
+    const basic = { ...QUIZ, quiz_id: 30, round_no: 0, kind: "basic", due_date: "2026-12-24", status: "done" };
+    replies["GET /students/11/home"] = {
+      today: "2026-12-24",
+      lessons: [{ ...LESSON_C2, session_id: 21, status: "done" }],
+      due_quizzes: [QUIZ],
+    };
+    const firstNode = async () => (await api.getForest("child-1")).units.flatMap((unit) => unit.nodes)[0];
+
+    replies["GET /students/11/quizzes"] = [basic, QUIZ];
+    await api.createWeekPlan("child-1");
+    expect((await api.getHomeTasks("child-1"))[0]).toMatchObject({ kind: "quiz", quizId: "31" });
+    expect(await firstNode()).toMatchObject({ lessonId: "lesson-2-1", tree: "sprout", grewToday: true });
+
+    // 어제 끝낸 수업은 오늘 자란 나무가 아니다
+    replies["GET /students/11/quizzes"] = [{ ...basic, due_date: "2026-12-23" }, done(1)];
+    expect(await firstNode()).toMatchObject({ tree: "sapling", grewToday: false });
+
+    // 건너뛴 시험으로는 자라지 않는다
+    replies["GET /students/11/quizzes"] = [basic, { ...done(1), status: "skipped" }];
+    expect(await firstNode()).toMatchObject({ tree: "sprout" });
+    expect(await api.getVillage("child-1")).toMatchObject({ villageStage: 0, fruitTrees: 0 });
+
+    replies["GET /students/11/quizzes"] = [basic, done(1), done(2), done(3)];
+    expect(await api.getVillage("child-1")).toMatchObject({ villageStage: 1, fruitTrees: 1 });
+
+    // 열매 나무 편지(2번)는 다음 날 온다
+    await api.createStudent("child-1", "bear", "별이").catch(() => {}); // 이미 고른 아이면 그대로 쓴다
+    expect(await api.getLetters("child-1")).toEqual([]);
+    replies["GET /students/11/home"] = { ...(replies["GET /students/11/home"] as object), today: "2026-12-25" };
+    expect(await api.getLetters("child-1")).toMatchObject([{ no: 2, arrivedOn: "2026-12-25" }]);
+  });
+
+  it("칠판에 놓지 않은 카드인지도 함께 보내고, 다시 불러와도 남는다", async () => {
+    replies["PUT /sessions/21/board"] = { version: 1, changed: true, coverage: COVERAGE };
+    const card = { text: "뼈", memo: null, x: 0, y: 0 };
+    await api.saveBoard("21", { cards: [{ id: "c1", ...card }, { id: "c2", ...card, placed: false }], boxes: [], lines: [] });
+    const sent = calls.at(-1)?.body as { cards: { placed: boolean }[] };
+    expect(sent.cards.map((c) => c.placed)).toEqual([true, false]);
+
+    replies["GET /sessions/21"] = sessionDetail({ board: { version: 1, saved_at: "2026-12-24T10:00:00+09:00", data: { ...sent, boxes: [], lines: [] } } });
+    expect((await api.getSession("21")).board.cards.map((c) => c.placed)).toEqual([true, false]);
+  });
+
   it("다음에 풀기는 서버의 오늘과 볼 날 중 늦은 날의 다음 날로 미룬다", async () => {
     replies["GET /quizzes/31"] = { ...QUIZ, due_date: "2026-12-22", items: [], followup: null };
     replies["POST /quizzes/31/postpone"] = { id: 31, round_no: 1, kind: "quiz", due_date: "2026-12-25", status: "scheduled" };

@@ -1,5 +1,6 @@
 // 실제 백엔드에 연결한 API. 수업과 쪽지시험은 백엔드를 쓰고,
-// 백엔드에 아직 없는 것(가입, 로그인, 아이 프로필, 이번 주 계획, 동의)은 가짜 API를 그대로 쓴다.
+// 백엔드에 아직 없는 것(가입, 로그인, 아이 프로필, 이번 주 계획, 동의, 화단, 편지)은 가짜 API를 그대로 쓴다.
+// 나무, 홈 마을, 편지 조건은 서버의 수업과 시험 기록으로 계산한다.
 
 import { z } from "zod";
 import type { ApiClient } from "@/lib/api/client";
@@ -31,10 +32,11 @@ import { mockCurrentChildId } from "@/lib/api/mock/auth";
 import { mockGetChild } from "@/lib/api/mock/children";
 import { mockSyncToday } from "@/lib/api/mock/clock";
 import { mockLessons } from "@/lib/api/mock/fixtures";
-import { mockGetUnitMap } from "@/lib/api/mock/unitMap";
+import { mockGetForest, mockGetUnitMap } from "@/lib/api/mock/unitMap";
+import { lettersFor, villageFor, type LearningRecords } from "@/lib/api/mock/village";
 import { mockCreateWeekPlan, mockGetWeekPlan } from "@/lib/api/mock/weekPlan";
 import { toUtteranceBody } from "@/lib/api/utteranceBody";
-import { computeHomeTask } from "@/lib/rules/homeStatus";
+import { computeHomeTasks } from "@/lib/rules/homeStatus";
 import { lessonOrder } from "@/lib/rules/planView";
 
 const anything = z.unknown();
@@ -126,8 +128,18 @@ function toQuizSummaries(quizzes: BackendQuizSummary[]): Promise<Quiz[]> {
   return Promise.all(quizzes.map(async (quiz) => toQuizSummary(quiz, await screenLessonIdOf(quiz.lesson_id))));
 }
 
-// 홈과 단원 지도는 어느 차시를 시작했고 끝냈는지만 본다. 수업을 하나씩 불러오지 않고 홈 응답으로 만든다.
-function sessionsFromHome(childId: string, home: BackendHome): Session[] {
+// 수업을 마친 날. 홈 응답에는 없어서, 마친 날로 잡히는 기본 문제(0회차)의 날짜를 쓴다.
+// 기본 문제가 없으면 1회차가 수업 다음 날이므로 그 전날로 본다.
+function finishedDay(sessionId: number, quizzes: BackendQuizSummary[]): string | null {
+  const own = quizzes.filter((quiz) => quiz.session_id === sessionId);
+  const basic = own.find((quiz) => quiz.kind === "basic");
+  if (basic) return basic.due_date;
+  const first = own.find((quiz) => quiz.round_no === 1);
+  return first ? addDays(first.due_date, -1) : null;
+}
+
+// 홈과 숲은 어느 차시를 시작했고 언제 끝냈는지만 본다. 수업을 하나씩 불러오지 않고 홈 응답으로 만든다.
+function sessionsFromHome(childId: string, home: BackendHome, quizzes: BackendQuizSummary[] = []): Session[] {
   return home.lessons.flatMap((lesson) =>
     lesson.session_id === null
       ? []
@@ -141,16 +153,27 @@ function sessionsFromHome(childId: string, home: BackendHome): Session[] {
             coverage: null,
             utterances: [],
             stepTimes: [],
-            finishedAt: lesson.status === "done" ? home.today : null,
+            finishedAt: lesson.status === "done" ? `${finishedDay(lesson.session_id, quizzes) ?? home.today}T00:00:00` : null,
           },
         ],
   );
 }
 
-function nextDay(date: string): string {
-  const next = new Date(`${date}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return next.toISOString().slice(0, 10);
+function addDays(date: string, days: number): string {
+  const moved = new Date(`${date}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
+// 나무를 계산할 서버의 기록
+async function readRecords(childId: string): Promise<LearningRecords> {
+  const [home, quizzes] = await Promise.all([readHome(childId), readQuizzes(childId)]);
+  return {
+    sessions: sessionsFromHome(childId, home, quizzes),
+    // 건너뛴 시험으로는 나무가 자라지 않는다
+    quizzes: await toQuizSummaries(quizzes.filter((quiz) => quiz.status !== "skipped")),
+    practiceDone: mockGetChild(childId).practiceDoneAt !== null,
+  };
 }
 
 // 화면이 만든 말의 id → 백엔드가 저장한 설명의 id. 보낸 말을 고칠 때(연필) 쓴다.
@@ -178,9 +201,9 @@ export const httpApi: ApiClient = {
     );
   },
 
-  async getHomeTask(childId) {
+  async getHomeTasks(childId) {
     const home = await readHome(childId);
-    return computeHomeTask({
+    return computeHomeTasks({
       sessions: sessionsFromHome(childId, home),
       quizzes: await toQuizSummaries(home.due_quizzes),
       lessons: mockLessons,
@@ -189,14 +212,26 @@ export const httpApi: ApiClient = {
     });
   },
 
+  async getHomeTask(childId) {
+    return (await httpApi.getHomeTasks(childId))[0];
+  },
+
+  // --- 숲과 홈 마을: 나무는 서버의 기록으로 계산하고, 물 준 날과 읽은 편지는 아직 이 기기에 둔다 ---
+
   async getUnitMap(childId, unitId) {
-    const [home, quizzes] = await Promise.all([readHome(childId), readQuizzes(childId)]);
-    return mockGetUnitMap(childId, unitId, {
-      sessions: sessionsFromHome(childId, home),
-      // 건너뛴 시험으로는 꽃이 자라지 않는다
-      quizzes: await toQuizSummaries(quizzes.filter((quiz) => quiz.status !== "skipped")),
-      practiceDone: mockGetChild(childId).practiceDoneAt !== null,
-    });
+    return mockGetUnitMap(childId, unitId, await readRecords(childId));
+  },
+
+  async getForest(childId, { subject = "science", semester = "5-1" } = {}) {
+    return mockGetForest(childId, { ...(await readRecords(childId)), subject, semester });
+  },
+
+  async getVillage(childId) {
+    return villageFor(childId, await readRecords(childId));
+  },
+
+  async getLetters(childId) {
+    return lettersFor(childId, await readRecords(childId));
   },
 
   // --- 수업 ---
@@ -281,7 +316,7 @@ export const httpApi: ApiClient = {
 
   async postponeQuiz(quizId) {
     const [quiz, { today }] = await Promise.all([readQuiz(quizId), readHome(currentChild())]);
-    const due_date = nextDay(quiz.dueDate > today ? quiz.dueDate : today);
+    const due_date = addDays(quiz.dueDate > today ? quiz.dueDate : today, 1);
     await write("POST", `/quizzes/${encodeURIComponent(quizId)}/postpone`, scheduledQuizSchema, { due_date });
     return readQuiz(quizId);
   },

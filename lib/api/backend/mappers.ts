@@ -15,7 +15,7 @@ import type {
 // 백엔드는 선을 from → to(forward) 아니면 양쪽(both)으로 읽는다. 그래서 반대 방향 화살표는 양 끝을 바꿔 보낸다.
 export function toBackendBoard(board: Board): BackendBoard {
   return {
-    cards: board.cards.map(({ id, text, memo, x, y }) => ({ id, text, memo, x, y })),
+    cards: board.cards.map(({ id, text, memo, x, y, placed = true }) => ({ id, text, memo, x, y, placed })),
     boxes: board.boxes.map(({ id, name, cardIds, x, y, w, h }) => ({ id, name, card_ids: cardIds, x, y, w, h })),
     lines: board.lines.map(({ id, from, to, label, direction }) =>
       direction === "backward"

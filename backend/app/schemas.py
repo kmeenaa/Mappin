@@ -133,6 +133,10 @@ class Card(BaseModel):
     memo: str | None = Field(default=None, max_length=300)
     x: float
     y: float
+    placed: bool = Field(
+        default=True,
+        description="칠판에 놓았는지. 노트와 서랍의 카드는 false로 보냅니다. 수업 준비 바는 둘 다 세지만, AI 학생은 놓은 카드로만 배웁니다",
+    )
 
 
 class Box(BaseModel):
@@ -188,14 +192,14 @@ class Board(BaseModel):
 
 
 class KeywordCoverage(BaseModel):
-    """판서의 핵심 단어 채움. 빠진 단어는 알려 주지 않고 개수만 줍니다 (교과서를 다시 보게 하려고)."""
+    """수업 준비 바. 빠진 단어는 알려 주지 않습니다. 개수도 바의 길이를 정하는 데만 쓰고 아이에게 보여 주지 않습니다."""
 
-    filled: int = Field(description="카드·상자 이름으로 쓴 핵심 단어 수")
+    filled: int = Field(description="카드(노트와 서랍 포함), 상자 이름, 선 위의 말, 메모에 쓴 핵심 단어 수")
     total: int = Field(description="이 차시의 핵심 단어 수")
     needed: int = Field(description="설명으로 넘어가려면 채워야 하는 수 (90%, 소수점 버림)")
     left: int = Field(description="더 채워야 하는 수. 0이면 넘어갈 수 있음")
     passed: bool = Field(description="설명으로 넘어갈 수 있는지")
-    counted_ids: list[str] = Field(description="핵심 단어로 인정된 카드·상자 id")
+    counted_ids: list[str] = Field(description="핵심 단어로 인정된 카드·상자·선 id. 팀용 보기에서만 씁니다")
 
 
 class BoardSaved(BaseModel):

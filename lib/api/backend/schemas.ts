@@ -41,7 +41,16 @@ export const lessonSchema = z.object({
 });
 
 export const boardSchema = z.object({
-  cards: z.array(z.object({ id: z.string(), text: z.string(), memo: z.string().nullable(), x: z.number(), y: z.number() })),
+  cards: z.array(
+    z.object({
+      id: z.string(),
+      text: z.string(),
+      memo: z.string().nullable(),
+      x: z.number(),
+      y: z.number(),
+      placed: z.boolean().optional(), // 이 칸이 생기기 전의 서버는 보내지 않는다
+    }),
+  ),
   boxes: z.array(
     z.object({
       id: z.string(),
