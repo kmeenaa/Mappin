@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Board, Child, QuizItem, Utterance } from "@/lib/types";
 import { useQuizStore } from "@/stores/quizStore";
+import { boardWords } from "@/lib/rules/boardWords";
 import { routeForQuiz } from "@/lib/rules/quizRoutes";
 import { MicInput, type ConfirmedUtterance } from "@/components/session/MicInput";
 import type { ChatMessage } from "@/components/session/ChatLog";
@@ -73,6 +74,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   if (!ready || !quiz || !board) return null;
 
   const voiceAllowed = child?.voiceAllowed ?? false;
+  const wordHints = boardWords(board);
 
   // 되묻기 모드: 다 맞은 날, 학생이 한 문제를 왜 그런지 묻는다
   if (isAskBack) {
@@ -103,7 +105,8 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
         <ReviewPanel messages={askBackMessages} showBoard={false} action={composing ? "sit-listen" : "sit-idle"}>
           {!explained ? (
             <MicInput
-              wordHints={[]}
+              sessionId={quiz.sessionId}
+              wordHints={wordHints}
               voiceAllowed={voiceAllowed}
               onComposeChange={setComposing}
               onConfirmed={(confirmed) => {
@@ -148,12 +151,6 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
     ...(item?.aiReason ? [{ id: "ai-reason", speaker: "student" as const, text: item.aiReason }] : []),
     { id: "ask-why-wrong", speaker: "student", text: copy.quiz.reteach.askWhyWrong },
     ...chatMessages,
-  ];
-
-  const wordHints = [
-    ...board.cards.map((c) => c.text),
-    ...board.boxes.map((b) => b.name),
-    ...board.lines.map((l) => l.label).filter((label): label is string => Boolean(label)),
   ];
 
   async function handleConfirmed(confirmed: ConfirmedUtterance) {
@@ -286,7 +283,13 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
         action={composing ? "sit-listen" : "sit-idle"}
       >
         {canReExplain ? (
-          <MicInput wordHints={wordHints} voiceAllowed={voiceAllowed} onConfirmed={handleConfirmed} onComposeChange={setComposing} />
+          <MicInput
+            sessionId={quiz.sessionId}
+            wordHints={wordHints}
+            voiceAllowed={voiceAllowed}
+            onConfirmed={handleConfirmed}
+            onComposeChange={setComposing}
+          />
         ) : null}
       </ReviewPanel>
 

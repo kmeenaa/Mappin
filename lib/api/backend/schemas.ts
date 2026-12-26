@@ -145,6 +145,12 @@ export const sessionDetailSchema = z.object({
   coverage: coverageSchema,
 });
 
+export const heardSchema = z.object({
+  raw_text: z.string(),
+  text: z.string(),
+  changes: z.array(z.object({ heard: z.string(), word: z.string(), start: z.number(), end: z.number() })),
+});
+
 export const scheduledQuizSchema = z.object({
   id: z.number(),
   round_no: z.number(),

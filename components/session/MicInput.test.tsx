@@ -2,53 +2,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MicInput } from "@/components/session/MicInput";
-
-type Listener = (...args: unknown[]) => void;
-
-class FakeSpeechRecognition {
-  lang = "";
-  continuous = false;
-  interimResults = false;
-  onstart: Listener | null = null;
-  onerror: Listener | null = null;
-  onresult: Listener | null = null;
-  onend: Listener | null = null;
-  static instances: FakeSpeechRecognition[] = [];
-
-  constructor() {
-    FakeSpeechRecognition.instances.push(this);
-  }
-
-  start() {
-    this.onstart?.();
-  }
-
-  stopCalls = 0;
-  /** true면 stop()을 불러도 브라우저가 끝났다는 신호(onend)를 주지 않는다. */
-  silentStop = false;
-
-  stop() {
-    this.stopCalls += 1;
-    if (!this.silentStop) this.onend?.();
-  }
-}
+import { installMicrophone, removeMicrophone } from "@/components/session/fakeMicrophone";
+import { api } from "@/lib/api";
 
 afterEach(() => {
-  FakeSpeechRecognition.instances = [];
-  // @ts-expect-error -- 테스트 전용 전역 정리
-  delete window.SpeechRecognition;
+  removeMicrophone();
+  vi.restoreAllMocks();
 });
 
 describe("MicInput", () => {
   it("shows the text box directly when voice is not allowed", () => {
-    render(<MicInput wordHints={[]} voiceAllowed={false} onConfirmed={vi.fn()} />);
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed={false} onConfirmed={vi.fn()} />);
     expect(screen.getByPlaceholderText("여기에 설명을 써보세요")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "말하기" })).not.toBeInTheDocument();
   });
 
   it("confirms typed text and calls onConfirmed with input: text", async () => {
     const onConfirmed = vi.fn();
-    render(<MicInput wordHints={[]} voiceAllowed={false} onConfirmed={onConfirmed} />);
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed={false} onConfirmed={onConfirmed} />);
     await userEvent.type(screen.getByPlaceholderText("여기에 설명을 써보세요"), "뿌리가 물을 흡수해요");
     await userEvent.click(screen.getByRole("button", { name: "다 썼어요" }));
     expect(onConfirmed).toHaveBeenCalledWith({
@@ -60,70 +31,109 @@ describe("MicInput", () => {
   });
 
   it("offers speak-or-write when voice is allowed and the browser supports it", () => {
-    // @ts-expect-error -- 테스트에서 지원 브라우저를 흉내낸다
-    window.SpeechRecognition = FakeSpeechRecognition;
-    render(<MicInput wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
+    installMicrophone();
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
     expect(screen.getByRole("button", { name: "말하기" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "글로 쓰기" })).toBeInTheDocument();
   });
 
-  it("goes from speaking to a confirm step with corrected text, then confirms", async () => {
-    // @ts-expect-error -- 테스트에서 지원 브라우저를 흉내낸다
-    window.SpeechRecognition = FakeSpeechRecognition;
-    const onConfirmed = vi.fn();
-    render(<MicInput wordHints={["작은창자"]} voiceAllowed onConfirmed={onConfirmed} />);
-
+  async function speak() {
     await userEvent.click(screen.getByRole("button", { name: "말하기" }));
-    const recognition = FakeSpeechRecognition.instances[0];
-    expect(screen.getByRole("button", { name: "그만 말하기" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "그만 말하기" }));
+  }
 
-    recognition.onresult?.({ results: [[{ transcript: "자근창자 가 중요해요" }]] });
-    await userEvent.click(screen.getByRole("button", { name: "그만 말하기" }));
+  it("녹음을 서버에 보내고, 받아 적은 글을 확인받은 뒤 전달한다", async () => {
+    const { track } = installMicrophone();
+    const transcribe = vi.spyOn(api, "transcribe").mockResolvedValue({
+      rawText: "벼가 벼를 당겨요",
+      text: "뼈가 뼈를 당겨요",
+      changes: [
+        { original: "벼", corrected: "뼈", start: 0, end: 1 },
+        { original: "벼", corrected: "뼈", start: 3, end: 4 },
+      ],
+    });
+    const onConfirmed = vi.fn();
+    render(<MicInput sessionId="21" wordHints={["뼈"]} voiceAllowed onConfirmed={onConfirmed} />);
+    await speak();
 
-    expect(await screen.findByText("이렇게 말했어요")).toBeInTheDocument();
-    expect(screen.getByDisplayValue(/작은창자/)).toBeInTheDocument();
+    const box = await screen.findByDisplayValue("뼈가 뼈를 당겨요");
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(transcribe.mock.calls[0][0]).toMatchObject({ sessionId: "21", words: ["뼈"] });
+    expect(track.stop).toHaveBeenCalled(); // 다 말하면 마이크를 끈다
+    expect(onConfirmed).not.toHaveBeenCalled();
+
+    // 앞에 글을 더 쓴 뒤에 두 번째 "뼈"를 되돌려도 그 자리만 바뀐다
+    await userEvent.type(box, "팔의 ", { initialSelectionStart: 0, initialSelectionEnd: 0 });
+    await userEvent.click(screen.getAllByRole("button", { name: /되돌리기/ })[1]);
+    expect(box).toHaveValue("팔의 뼈가 벼를 당겨요");
+    expect(screen.getAllByRole("button", { name: /되돌리기/ })).toHaveLength(1);
 
     await userEvent.click(screen.getByRole("button", { name: "맞아요" }));
-    expect(onConfirmed).toHaveBeenCalledOnce();
-    const call = onConfirmed.mock.calls[0][0];
-    expect(call.input).toBe("voice");
-    expect(call.confirmedText).toContain("작은창자");
+    expect(onConfirmed).toHaveBeenCalledExactlyOnceWith({
+      rawText: "벼가 벼를 당겨요",
+      correctedText: "뼈가 뼈를 당겨요",
+      confirmedText: "팔의 뼈가 벼를 당겨요",
+      input: "voice",
+    });
   });
 
-  it("stops listening as soon as the stop button is pressed, even if nothing was recognized", async () => {
-    // @ts-expect-error -- 테스트에서 지원 브라우저를 흉내낸다
-    window.SpeechRecognition = FakeSpeechRecognition;
-    render(<MicInput wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
+  it("실패하면 서버가 알려준 이유를 보여주고, 두 번 실패하면 글 입력을 먼저 보여준다", async () => {
+    installMicrophone();
+    vi.spyOn(api, "transcribe")
+      .mockRejectedValueOnce(new Error("말을 글로 바꾸지 못했어요."))
+      .mockResolvedValueOnce({ rawText: "", text: "", changes: [] });
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
+    await speak();
+    expect(await screen.findByText("말을 글로 바꾸지 못했어요.")).toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole("button", { name: "다시 말하기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "그만 말하기" }));
+    expect(await screen.findByPlaceholderText("여기에 설명을 써보세요")).toBeInTheDocument();
+  });
+
+  it("아무 말도 안 들렸으면 다시 말하게 한다", async () => {
+    installMicrophone();
+    vi.spyOn(api, "transcribe").mockResolvedValue({ rawText: "", text: "", changes: [] });
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
+    await speak();
+    expect(await screen.findByText("소리를 알아듣지 못했어요")).toBeInTheDocument();
+  });
+
+  it("마이크를 허락하지 않으면 글 입력을 보여준다", async () => {
+    installMicrophone({ denied: true });
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "말하기" }));
-    await userEvent.click(screen.getByRole("button", { name: "그만 말하기" }));
-
-    expect(FakeSpeechRecognition.instances[0].stopCalls).toBe(1);
-    expect(screen.queryByRole("button", { name: "그만 말하기" })).not.toBeInTheDocument();
-    expect(screen.getByText("소리를 알아듣지 못했어요")).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText("여기에 설명을 써보세요")).toBeInTheDocument();
   });
 
-  it("finishes by itself when the browser never reports the end after stop", async () => {
+  it("60초가 넘으면 나눠 녹음하고 차례대로 잇는다", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      // @ts-expect-error -- 테스트에서 지원 브라우저를 흉내낸다
-      window.SpeechRecognition = FakeSpeechRecognition;
-      render(<MicInput wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
-
-      await userEvent.click(screen.getByRole("button", { name: "말하기" }));
-      const recognition = FakeSpeechRecognition.instances[0];
-      recognition.silentStop = true;
-      recognition.onresult?.({ results: [[{ transcript: "소화는 입에서 시작해요" }]] });
-      await userEvent.click(screen.getByRole("button", { name: "그만 말하기" }));
-
-      expect(screen.queryByRole("button", { name: "그만 말하기" })).not.toBeInTheDocument();
-      await act(async () => {
-        vi.advanceTimersByTime(1600);
+      const { recorders } = installMicrophone();
+      vi.spyOn(api, "transcribe").mockImplementation(async ({ audio }) => {
+        const text = `조각${audio.size}`;
+        return { rawText: text, text, changes: [] };
       });
-      expect(screen.getByText("이렇게 말했어요")).toBeInTheDocument();
-      expect(screen.getByDisplayValue("소화는 입에서 시작해요")).toBeInTheDocument();
+      render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
+      await userEvent.click(screen.getByRole("button", { name: "말하기" }));
+      await screen.findByRole("button", { name: "그만 말하기" });
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(recorders.map((r) => r.state)).toEqual(["inactive", "recording"]);
+      await userEvent.click(screen.getByRole("button", { name: "그만 말하기" }));
+      expect(await screen.findByDisplayValue("조각1 조각2")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("말하는 중에 화면을 떠나면 마이크를 끄고 서버에 보내지 않는다", async () => {
+    const { track } = installMicrophone();
+    const transcribe = vi.spyOn(api, "transcribe");
+    const { unmount } = render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "말하기" }));
+    await screen.findByRole("button", { name: "그만 말하기" });
+    unmount();
+    expect(track.stop).toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
   });
 });

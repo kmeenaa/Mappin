@@ -109,6 +109,8 @@ function recordsOf(childId: string): LearningRecords {
   };
 }
 
+const MOCK_HEARD = "가짜 음성 인식이에요. 서버에 연결하면 말한 대로 적혀요";
+
 export const mockApi: ApiClient = {
   async getChildren() {
     const children = await delay(mockAllChildren());
@@ -302,6 +304,11 @@ export const mockApi: ApiClient = {
   async saveUtterance(sessionId, utterance) {
     const session = await delay(mockAddUtterance(sessionId, utterance));
     return sessionSchema.parse(session);
+  },
+
+  // 가짜 데이터로 볼 때는 소리를 어디로도 보내지 않고 정해 둔 글을 돌려준다.
+  async transcribe() {
+    return delay({ rawText: MOCK_HEARD, text: MOCK_HEARD, changes: [] });
   },
 
   async finishSession(sessionId) {

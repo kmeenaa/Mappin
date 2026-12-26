@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Board, QuizItem, Utterance } from "@/lib/types";
+import { boardWords } from "@/lib/rules/boardWords";
 import { useQuizStore } from "@/stores/quizStore";
 import { SessionShell } from "@/components/session/SessionShell";
 import { MicInput, type ConfirmedUtterance } from "@/components/session/MicInput";
@@ -262,7 +263,8 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
         {canAskReExplain ? (
           <div className="shrink-0">
             <MicInput
-              wordHints={[]}
+              sessionId={sessionId}
+              wordHints={boardWords(board)}
               voiceAllowed={voiceAllowed}
               onConfirmed={(confirmed) => handleConfirmed(item.itemId, confirmed)}
             />

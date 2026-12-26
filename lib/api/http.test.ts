@@ -62,7 +62,7 @@ beforeEach(async () => {
     const call = {
       method: init.method!,
       path: new URL(url).pathname,
-      body: init.body ? JSON.parse(init.body as string) : undefined,
+      body: init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body as string) : undefined,
       token: new Headers(init.headers).get("Authorization"),
     };
     calls.push(call);
@@ -164,6 +164,30 @@ describe("httpApi", () => {
     await api.saveUtterance("21", said({ id: "77" }));
 
     expect(calls.filter((c) => c.path.includes("explanations")).map((c) => c.method)).toEqual(["POST", "PUT", "PUT"]);
+  });
+
+  it("녹음은 그 수업의 차시로 보내고, 아무 말도 안 들렸으면 빈 글로 알린다", async () => {
+    replies["POST /lessons/C2/stt"] = {
+      raw_text: "벼가 있어",
+      text: "뼈가 있어",
+      changes: [{ heard: "벼", word: "뼈", start: 0, end: 1 }],
+    };
+    const audio = new Blob(["소리"], { type: "audio/webm" });
+    const heard = await api.transcribe({ sessionId: "21", audio, words: ["뼈", "근육"] });
+    expect(heard).toEqual({
+      rawText: "벼가 있어",
+      text: "뼈가 있어",
+      changes: [{ original: "벼", corrected: "뼈", start: 0, end: 1 }],
+    });
+    const body = calls.at(-1)?.body as FormData;
+    expect(body.getAll("words")).toEqual(["뼈", "근육"]);
+    expect((body.get("audio") as File).type).toBe("audio/webm");
+
+    replies["POST /lessons/C2/stt"] = new Response(JSON.stringify({ detail: "잘 안 들렸어요." }), { status: 422 });
+    expect(await api.transcribe({ sessionId: "21", audio, words: [] })).toEqual({ rawText: "", text: "", changes: [] });
+
+    replies["POST /lessons/C2/stt"] = new Response(JSON.stringify({ detail: "글로 써 줄래?" }), { status: 503 });
+    await expect(api.transcribe({ sessionId: "21", audio, words: [] })).rejects.toThrow("글로 써 줄래?");
   });
 
   it("질문받기의 답은 물어본 선과 함께 저장되고 다시 불러와도 답으로 남는다", async () => {

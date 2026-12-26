@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Line as BoardLine, Session, Utterance } from "@/lib/types";
+import { boardWords } from "@/lib/rules/boardWords";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
 import { withEun, withGwa } from "@/lib/rules/korean";
 import { SessionShell } from "@/components/session/SessionShell";
@@ -133,7 +134,7 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
           teacherTag={nickname ?? copy.explain.teacherTag}
           studentTag={copy.explain.studentTag}
           onTypingChange={setTyping}
-          input={{ wordHints: [], voiceAllowed, onConfirmed: handleConfirmed }}
+          input={{ sessionId, wordHints: boardWords(session.board), voiceAllowed, onConfirmed: handleConfirmed }}
         />
       </div>
 
