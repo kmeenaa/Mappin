@@ -29,6 +29,8 @@ log = logging.getLogger("uvicorn.error")
 class Llms:
     finder_for: Callable[[Session, str], Finder]  # (db, 차시 id) → 찾는 LLM
     speaker: Speaker | None  # None이면 고정 문장 대사
+    # 찾는 LLM이 다시 시도까지 실패했을 때 쓸 대역 (db, 차시 id) → 단어 맞추기. None이면 대역 없이 실패로 둡니다.
+    fallback_for: Callable[[Session, str], Finder] | None = None
 
 
 def keyword_llms() -> Llms:
@@ -42,7 +44,11 @@ def _llms_for(api_key: str | None) -> Llms:
         log.warning("ANTHROPIC_API_KEY가 없어 LLM 대신 단어 맞추기로 채점합니다.")
         return keyword_llms()
     finder = ClaudeFinder(api_key=api_key)
-    return Llms(finder_for=lambda db, lesson_id: finder, speaker=ClaudeSpeaker(api_key=api_key))
+    return Llms(
+        finder_for=lambda db, lesson_id: finder,
+        speaker=ClaudeSpeaker(api_key=api_key),
+        fallback_for=default_finder,
+    )
 
 
 def get_llms() -> Llms:

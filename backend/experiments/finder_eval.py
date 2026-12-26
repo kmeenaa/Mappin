@@ -53,7 +53,7 @@ class Run:
 
 
 def load_cases(case_set: str, xlsx: str | None) -> tuple[list[Case], LessonContent, dict[str, str]]:
-    """(사례, 콘텐츠, 문항 지문). dev = 개발용 V1~V9, eval = 평가용 초안, xlsx = 시트 7 형식 엑셀."""
+    """(사례, 콘텐츠, 문항 지문). dev = 개발용 V1~V9 + N1~N5, eval = 평가용 초안, xlsx = 시트 7 형식 엑셀."""
     if xlsx is None and case_set == "hard":
         return _hard_cases()
     if xlsx is None:
@@ -63,7 +63,9 @@ def load_cases(case_set: str, xlsx: str | None) -> tuple[list[Case], LessonConte
             from experiments.data.eval_c1 import EVAL_CASES
 
             return EVAL_CASES, C1, {}
-        return SHEET7_CASES, C1, {}
+        from experiments.data.dev_negation import DEV_NEGATION_CASES
+
+        return SHEET7_CASES + DEV_NEGATION_CASES, C1, {}
     from app.content_import.reader import read_workbook
     from app.content_import.validate import validate
 
@@ -291,7 +293,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="실험 A: 찾는 LLM 후보 비교")
     parser.add_argument("candidate", choices=sorted(CANDIDATES))
     parser.add_argument("--set", choices=["dev", "eval", "hard"], default="dev",
-                        help="dev = 개발용 V1~V9, eval = 평가용 초안(C1), hard = 어려운 평가용 초안(C2~C6)")
+                        help="dev = 개발용 V1~V9 + N1~N5, eval = 평가용 초안(C1), hard = 어려운 평가용 초안(C2~C6)")
     parser.add_argument("--xlsx", help="시트 7 형식 엑셀 (주면 --set 대신 씀)")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("-v", "--verbose", action="store_true", help="틀린 사례의 관계별 판정 보기")

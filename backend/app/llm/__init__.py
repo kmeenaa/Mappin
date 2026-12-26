@@ -6,7 +6,8 @@
     result = await speak_answer(request)    # 말하는 LLM: AI 학생의 답과 이유 (5초 목표)
 
 모델은 실험 A·B 결과로 둘 다 Claude Haiku 5.5로 정했습니다.
-(평가용: 찾는 LLM 정확도 98.6%·틀림/모름→맞음 0건·문항당 약 0.75원, 말하는 LLM 검사 통과 98.3%·약 0.48원)
+(최종 프롬프트 finder-v6·speaker-v5 기준. 찾는 LLM: C1 평가용 정확도 98.6%, 어려운 사례 95.4~96.6%,
+ 틀림/모름→맞음 0건, 문항당 약 0.9원. 말하는 LLM: 검사 통과 C1 99.2%, 어려운 사례 98.6%, 약 0.57원)
 
 - 인증: ANTHROPIC_API_KEY 환경 변수. 키는 코드와 저장소에 넣지 않습니다.
 - 바꾸고 싶을 때: LLM_MODEL(기본 claude-haiku-5-5), LLM_EFFORT(기본 low) 환경 변수.

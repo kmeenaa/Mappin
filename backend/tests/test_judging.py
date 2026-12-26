@@ -10,7 +10,7 @@ from app.judging.cases import KOREAN, STATE_NAMES, parse_lines, run_cases
 from app.judging.finder import call_finder
 from app.judging.quotes import locate
 from app.judging.rules import RelationInfo, RelationStatus, evaluate, question_state, relation_status
-from app.judging.service import FinderUnavailable, judge_question
+from app.judging.service import FinderUnavailable, Prepared, judge_question, run
 from app.judging.statements import Statement, board_statements, board_texts, in_order
 from app.models import (
     BoardSnapshot,
@@ -71,6 +71,54 @@ def test_sheet7_evidence_matches_sheet():
         "개구리도 양분을 못 만드니까 메뚜기를 잡아먹고",
         "뱀도 양분을 못 만들어서 개구리를 잡아먹어",
     }
+
+
+def _prepared(text: str) -> Prepared:
+    relation = RelationInfo("R1", "벼", "메뚜기", "벼는 메뚜기에게 먹힌다", "메뚜기는 양분을 못 만들어 벼를 먹는다")
+    statements = [Statement("e1", "speech", text)]
+    return Prepared(
+        question_id="Q1",
+        relations=[relation],
+        statements=statements,
+        keyword_terms={"벼", "메뚜기", "양분"},
+        board_snapshot_id=None,
+        request={
+            "question": {"id": "Q1", "prompt": "메뚜기는 무엇을 먹나요?"},
+            "relations": [relation.as_finder_input()],
+            "statements": [{"id": s.id, "source": s.source, "text": s.text} for s in statements],
+        },
+    )
+
+
+def test_finder_failure_uses_fallback_once():
+    calls = []
+
+    async def broken(request):
+        calls.append("llm")
+        raise RuntimeError("모델 서버 오류")
+
+    async def fallback(request):
+        calls.append("fallback")
+        quote = {"statement_id": "e1", "text": "메뚜기는 벼를 먹어"}
+        return {"relations": [{"relation_id": "R1", "relation_quote": quote, "reason_quote": None,
+                               "wrong_quote": None}], "model": "keyword-fake", "prompt_version": "fake-v1"}
+
+    judged = asyncio.run(run(_prepared("메뚜기는 벼를 먹어"), broken, fallback=fallback))
+    assert calls == ["llm", "llm", "fallback"]  # 한 번 다시 시도한 뒤에만 대역
+    assert judged.call.response is None and judged.fallback_call.response is not None
+    assert judged.evaluation is not None and judged.evaluation.state.value == "confused"
+
+
+def test_no_fallback_when_finder_answers():
+    async def finder(request):
+        return {"relations": [{"relation_id": "R1", "relation_quote": None, "reason_quote": None,
+                               "wrong_quote": None}], "model": "m", "prompt_version": "p"}
+
+    async def fallback(request):
+        raise AssertionError("찾는 LLM이 답하면 대역을 부르지 않습니다")
+
+    judged = asyncio.run(run(_prepared("안녕"), finder, fallback=fallback))
+    assert judged.fallback_call is None and judged.evaluation is not None
 
 
 def test_state_names_cover_judgement_states():
