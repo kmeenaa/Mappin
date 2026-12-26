@@ -828,6 +828,7 @@ export const copy = {
 
   check: {
     title: "확인 문제",
+    sheetTitle: (order: string, name: string) => `확인 문제 · ${order ? `${order}차시 ` : ""}${name}`,
     questionLabel: (n: number) => `${n}번 문제`,
     explainPrompt: "다시 알려주세요",
     hint: "힌트",
