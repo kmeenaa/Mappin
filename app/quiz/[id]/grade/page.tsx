@@ -9,6 +9,7 @@ import { routeForQuiz } from "@/lib/rules/quizRoutes";
 import { Button } from "@/components/ui/Button";
 import { QuizShell } from "@/components/quiz/QuizShell";
 import { QuizSheet, type SheetItemView } from "@/components/quiz/QuizSheet";
+import { playSfx } from "@/lib/sound/sfx";
 import { useQuizHeader } from "@/components/quiz/useQuizHeader";
 
 const REVEAL_MS = 800;
@@ -42,6 +43,16 @@ export default function QuizGradePage({ params }: { params: Promise<{ id: string
     if (!quiz) return;
     if (revealedCount >= quiz.items.length) return;
     const timer = setTimeout(() => setRevealedCount((c) => c + 1), REVEAL_MS);
+    return () => clearTimeout(timer);
+  }, [quiz, revealedCount]);
+
+  // 한 문제를 채점할 때마다 도장 소리와 맞았어요/틀렸어요 소리를 낸다
+  useEffect(() => {
+    if (!quiz || revealedCount === 0) return;
+    const item = quiz.items[revealedCount - 1];
+    if (!item) return;
+    playSfx("stamp");
+    const timer = setTimeout(() => playSfx(item.result?.state === "correct" ? "correct" : "wrong"), 140);
     return () => clearTimeout(timer);
   }, [quiz, revealedCount]);
 

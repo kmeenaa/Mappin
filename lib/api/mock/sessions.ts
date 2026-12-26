@@ -1,4 +1,5 @@
-import type { Board, BoardCoverage, BoardSaveResult, LessonStep, Session, Utterance } from "@/lib/types";
+import { computeKeywordCoverage } from "@/lib/api/mock/coreKeywords";
+import type { Board, BoardSaveResult, LessonStep, Session, Utterance } from "@/lib/types";
 import { readJson, removeJson, writeJson } from "@/lib/api/mock/storage";
 
 function sessionKey(id: string) { return `mappin:session:${id}`; }
@@ -38,28 +39,6 @@ export function mockGetSession(id: string): Session {
   return session;
 }
 
-function computeCoverage(board: Board): BoardCoverage {
-  const names = new Set<string>();
-  const countedIds: string[] = [];
-  for (const card of board.cards) {
-    if (card.text.trim() && card.text.trim().split(/\s+/).length <= 3) {
-      names.add(card.text.trim());
-      countedIds.push(card.id);
-    }
-  }
-  for (const box of board.boxes) {
-    if (box.name.trim()) {
-      names.add(box.name.trim());
-      countedIds.push(box.id);
-    }
-  }
-  const filled = names.size;
-  const total = 19;
-  const needed = Math.floor(total * 0.9);
-  const left = Math.max(0, needed - filled);
-  return { filled, total, needed, left, passed: left === 0, countedIds };
-}
-
 export function mockSaveBoard(sessionId: string, board: Board): BoardSaveResult {
   const session = mockGetSession(sessionId);
   const versionKey = BOARD_VERSION_KEY(sessionId);
@@ -67,7 +46,7 @@ export function mockSaveBoard(sessionId: string, board: Board): BoardSaveResult 
   const version = prevVersion + 1;
   writeJson(versionKey, version);
 
-  const coverage = computeCoverage(board);
+  const coverage = computeKeywordCoverage(session.lessonId, board);
   const updated: Session = { ...session, board, coverage };
   writeJson(sessionKey(sessionId), updated);
 

@@ -6,7 +6,6 @@ import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
 import type { LessonPublic, Session } from "@/lib/types";
-import { isBoardLocked } from "@/lib/rules/boardAccess";
 import { lessonShortTitle } from "@/lib/rules/planView";
 import { BoardCanvas, type BoardCanvasHandle } from "@/components/board/BoardCanvas";
 import { Button } from "@/components/ui/Button";
@@ -18,37 +17,22 @@ export default function BoardDetailPage({ params }: { params: Promise<{ boardId:
 
   const [session, setSession] = useState<Session | null>(null);
   const [lesson, setLesson] = useState<LessonPublic | null>(null);
-  const [locked, setLocked] = useState<boolean | null>(null);
   const canvasRef = useRef<BoardCanvasHandle>(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [found, quizzes, lessons] = await Promise.all([
-        api.getSession(sessionId),
-        api.getQuizzesForChild((await api.getCurrentChildId()) ?? ""),
-        api.getLessons(),
-      ]);
+      const [found, lessons] = await Promise.all([api.getSession(sessionId), api.getLessons()]);
       if (cancelled) return;
       setSession(found);
       setLesson(lessons.find((l) => l.id === found.lessonId) ?? null);
-      setLocked(isBoardLocked(sessionId, quizzes));
     })();
     return () => {
       cancelled = true;
     };
   }, [sessionId]);
 
-  if (!session || locked === null) return null;
-
-  if (locked) {
-    return (
-      <main className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-        <p className="text-lg text-ink">{copy.boards.lockedFull}</p>
-        <Button onClick={() => router.push("/boards")}><Icon name="arrow-left" className="mr-1.5" />{copy.boards.backToList}</Button>
-      </main>
-    );
-  }
+  if (!session) return null;
 
   return (
     <main className="flex h-dvh flex-col">

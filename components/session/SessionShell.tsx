@@ -31,7 +31,7 @@ export function SessionShell({
   mainAction,
   guideSlot,
   layout = "fluid",
-  progressClassName = "right-4",
+  progressClassName = "right-5",
   guideClassName = "bottom-8 left-8",
   children,
 }: SessionShellProps) {

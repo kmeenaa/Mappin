@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { setMicBusy } from "@/lib/sound/sfx";
 import { correctTranscript, type ChangedWord } from "@/lib/rules/voiceCorrection";
 
 const MAX_SEGMENT_SECONDS = 60; // 한 번에 최대 60초. 길어지면 저장하고 이어서 녹음 (docs/screens.md C3).
@@ -72,6 +73,12 @@ export function useVoiceInput({ wordHints, voiceAllowed, onFallbackToText }: Opt
     fallbackRef.current = onFallbackToText;
     hintsRef.current = wordHints;
   });
+
+  // 마이크가 듣는 동안에는 효과음을 멈춘다. 소리가 음성 인식에 섞이면 안 된다.
+  useEffect(() => {
+    setMicBusy(state === "permission" || state === "listening" || state === "transcribing");
+    return () => setMicBusy(false);
+  }, [state]);
 
   // 화면을 떠날 때 녹음과 타이머를 정리한다.
   useEffect(() => {

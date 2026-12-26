@@ -4,9 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
-import { Icon } from "@/components/ui/Icon";
-import type { TreeStage, LessonPublic, Quiz, Session } from "@/lib/types";
-import { isBoardLocked } from "@/lib/rules/boardAccess";
+import type { TreeStage, LessonPublic, Session } from "@/lib/types";
 import { lessonShortTitle } from "@/lib/rules/planView";
 import { Stage } from "@/components/ui/Stage";
 import { StageBackdrop } from "@/components/ui/StageBackdrop";
@@ -39,7 +37,6 @@ function editedLabel(finishedAt: string | null): string {
 export default function BoardsPage() {
   const router = useRouter();
   const [sessions, setSessions] = useState<Session[] | null>(null);
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [lessons, setLessons] = useState<LessonPublic[]>([]);
   const [blooms, setBlooms] = useState<Record<string, TreeStage>>({});
   const [page, setPage] = useState(0);
@@ -52,9 +49,8 @@ export default function BoardsPage() {
         router.replace("/profiles");
         return;
       }
-      const [sessionList, quizList, lessonList, units] = await Promise.all([
+      const [sessionList, lessonList, units] = await Promise.all([
         api.getSessionsForChild(id),
-        api.getQuizzesForChild(id),
         api.getLessons(),
         api.getUnits(),
       ]);
@@ -63,7 +59,6 @@ export default function BoardsPage() {
       const bloomByLesson: Record<string, TreeStage> = {};
       maps.forEach((map) => map.nodes.forEach((node) => (bloomByLesson[node.lessonId] = node.tree)));
       setSessions(sessionList.filter((s) => s.finishedAt !== null));
-      setQuizzes(quizList);
       setLessons(lessonList);
       setBlooms(bloomByLesson);
     })();
@@ -102,7 +97,6 @@ export default function BoardsPage() {
 
         {visible.map((session, index) => {
           const lesson = lessons.find((l) => l.id === session.lessonId);
-          const locked = isBoardLocked(session.id, quizzes);
           const bloom = blooms[session.lessonId] ?? "none";
           const slot = SLOTS[index];
           const title = lessonShortTitle(lesson?.title ?? "");
@@ -110,27 +104,19 @@ export default function BoardsPage() {
             <div key={session.id} className="absolute flex flex-col gap-1.5" style={slot}>
               <button
                 type="button"
-                disabled={locked}
-                aria-label={locked ? `${title} ${copy.boards.locked}` : title}
+                aria-label={title}
                 onClick={() => router.push(`/boards/${session.id}`)}
-                className="relative h-[150px] w-[248px] rounded-[18px] bg-wood text-left disabled:cursor-default"
+                className="relative h-[150px] w-[248px] rounded-[18px] bg-wood text-left"
               >
                 <div className="absolute top-2 left-2 h-[124px] w-[232px] overflow-hidden rounded-xl bg-board">
-                  {locked ? (
-                    <div className="flex h-full w-full flex-col items-center gap-3 bg-cream pt-5">
-                      <Icon name="lock" className="text-3xl text-ink-soft" />
-                      <span className="text-xs text-ink-soft">{copy.boards.locked}</span>
-                    </div>
-                  ) : (
-                    <MiniBoard board={session.board} />
-                  )}
+                  <MiniBoard board={session.board} />
                 </div>
                 <div className="absolute top-[136px] left-6 h-2 w-[200px] rounded bg-wood-dark" />
               </button>
               <div className="flex items-center gap-2">
                 <p className="font-display text-lg text-ink">{title}</p>
-                <span className={`rounded-full px-2.5 py-[3px] text-[11px] text-ink ${locked ? "bg-sun" : bloom === "none" ? "bg-meadow" : "bg-chalk-pink"}`}>
-                  {locked ? copy.boards.lockedChip : copy.boards.treeChip[bloom]}
+                <span className={`rounded-full px-2.5 py-[3px] text-[11px] text-ink ${bloom === "none" ? "bg-meadow" : "bg-chalk-pink"}`}>
+                  {copy.boards.treeChip[bloom]}
                 </span>
               </div>
               <p className="text-xs text-ink-soft">{copy.boards.lastEdited(editedLabel(session.finishedAt))}</p>

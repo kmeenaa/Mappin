@@ -14,6 +14,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Stage } from "@/components/ui/Stage";
 import { StageBackdrop } from "@/components/ui/StageBackdrop";
 import { StudentWave } from "@/components/world/StudentWave";
+import { playSfx } from "@/lib/sound/sfx";
 
 // D5. 쪽지시험 마무리 (docs/screens.md D5, Figma 8:255). 점수나 등수는 쓰지 않는다.
 export default function QuizDonePage({ params }: { params: Promise<{ id: string }> }) {
@@ -66,6 +67,12 @@ export default function QuizDonePage({ params }: { params: Promise<{ id: string 
     const session = await api.createSession({ childId, lessonId: todayLessonId });
     router.push(`/session/${session.id}/keywords`);
   }
+
+  // 나무가 한 단계 자란 순간
+  const grown = ready && quiz !== null;
+  useEffect(() => {
+    if (grown) playSfx("grow");
+  }, [grown]);
 
   if (!ready || !quiz) {
     return (

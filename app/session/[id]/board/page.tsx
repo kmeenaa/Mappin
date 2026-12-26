@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
@@ -32,6 +32,10 @@ function nextFreePosition(placedCount: number): { x: number; y: number } {
 export default function BoardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: sessionId } = use(params);
   const router = useRouter();
+  // 쪽지시험에서 틀린 문제를 설명하다가 판서를 고치러 온 경우: 고치고 나면 그 문제의 다시 설명으로 돌아간다.
+  const searchParams = useSearchParams();
+  const returnQuizId = searchParams.get("quiz");
+  const returnItemId = searchParams.get("item");
 
   const [lesson, setLesson] = useState<LessonPublic | null>(null);
   const [ready, setReady] = useState(false);
@@ -77,6 +81,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const future = useBoardStore((state) => state.future);
   const pressGuide = useBoardStore((state) => state.pressGuide);
   const goToStep = useBoardStore((state) => state.goToStep);
+  const retrySave = useBoardStore((state) => state.retrySave);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,6 +104,12 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const coveragePassed = coverage?.passed ?? false;
 
   async function handleProceed() {
+    if (returnQuizId) {
+      // 수업 단계는 그대로 두고 고친 판서만 저장한 뒤, 쪽지시험의 다시 설명으로 돌아간다.
+      await retrySave();
+      router.push(`/quiz/${returnQuizId}/reteach${returnItemId ? `?item=${returnItemId}` : ""}`);
+      return;
+    }
     if (!coveragePassed && coverage) {
       const next = coverageShown + 1;
       setCoverageShown(next);

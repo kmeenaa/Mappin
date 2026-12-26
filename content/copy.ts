@@ -126,6 +126,9 @@ export const copy = {
     teacherAria: "선생님",
     zoomBack: "마을로 돌아가기",
     boardAria: "게시판",
+    // 눌러서 확대해 볼 수 있다는 표시
+    hintGarden: "화단 보기",
+    hintBoard: "편지함 보기",
     garden: {
       aria: "화단",
       waterButton: "물 주기",
@@ -225,6 +228,7 @@ export const copy = {
     studentNameEmpty: "학생 이름을 적어 주세요",
     studentNameRejected: "이 이름은 쓸 수 없어요. 다른 이름을 지어 주세요",
     saveFailed: "저장하지 못했어요. 다시 눌러 주세요",
+    soundLabel: "효과음",
   },
 
   login: {
@@ -520,9 +524,6 @@ export const copy = {
   boards: {
     title: "지난 판서",
     empty: "아직 끝낸 판서가 없어요",
-    locked: "채점 결과가 도착하면 열려요",
-    lockedChip: "쪽지시험 기다림",
-    lockedFull: "채점이 끝나면 볼 수 있어요",
     back: "홈",
     backToList: "지난 판서",
     lastEdited: (label: string) => `마지막으로 고친 날 ${label}`,
@@ -569,15 +570,18 @@ export const copy = {
 
   keywords: {
     title: "선생님 노트 쓰기",
-    bookHint: "교과서를 펴고 학생에게 가르칠 단어를 카드로 만들어요. 3개 이상 만들면 판서하러 갈 수 있어요.",
+    bookHint: "단원에 해당되는 중요한 낱말들을 떠올려봐요! 중요한 낱말들을 적어넣으면 바가 올라가요! 등불 선을 넘으면 수업 준비 완료!",
     inputLabel: "떠오르는 낱말",
     inputPlaceholder: "생각나는 단어를 쓰고 엔터",
     cardCount: (count: number) => `만든 카드 ${count}개`,
-    needMore: (remaining: number) => `카드를 ${remaining}개만 더 써볼까요?`,
+    needMoreWords: "교과서를 보면서 낱말을 더 써 볼까요?",
+    ready: "수업 준비",
+    lanternPassed: "등불 선을 넘었어요!",
+    readyDone: "수업 준비 완료!",
+    saveRetry: "다시 해보기",
     next: "판서하러 가기",
     tabNote: "노트",
     todayQuestionLabel: "오늘의 질문",
-    minCardsBadge: "카드 3개 이상",
     duplicate: {
       question: "같은 말이야?",
       merge: "응, 같은 말이야",
@@ -680,6 +684,7 @@ export const copy = {
   quiz: {
     roundLabel: (round: number) => `${round}회차`,
     start: "시험 시작",
+    ready: "시험 준비 완료!",
     missedBanner: "건너뛴 쪽지시험이 있어요. 지금 볼까요?",
     solveNow: "지금 풀기",
     postpone: "다음에 풀기",

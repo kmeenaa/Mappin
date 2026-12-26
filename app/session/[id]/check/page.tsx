@@ -13,6 +13,7 @@ import { BoardCanvas } from "@/components/board/BoardCanvas";
 import { StudentWorld } from "@/components/world/StudentWorld";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { playSfx } from "@/lib/sound/sfx";
 
 // 학생의 말. 기본 문제도 시작할 때 시스템이 채점해 오므로, 문제를 열면 곧바로 이 말을 한다.
 // 아이는 채점하지 않는다. 맞았는지 틀렸는지에 따라 학생이 한마디 한다.
@@ -106,6 +107,14 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       setChatMessages(nextItem ? reactionMessages(nextItem) : []);
     }
   }
+
+  // 맞았어요/틀렸어요 알약이 뜰 때 소리를 낸다
+  const verdictItemId = quiz?.items[currentIndex]?.itemId;
+  const verdictState = quiz?.items[currentIndex]?.result?.state;
+  useEffect(() => {
+    if (!verdictState) return;
+    playSfx(verdictState === "correct" ? "correct" : "wrong");
+  }, [verdictItemId, verdictState]);
 
   if (!ready || !quiz) {
     return (

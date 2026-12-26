@@ -5,6 +5,8 @@ import { copy } from "@/content/copy";
 type NoteBookProps = {
   todayQuestion: string;
   pageRange?: string;
+  /** 왼쪽 장 아래, 안내 문구 밑: 수업 준비 바 (실제 노트에서 쓴다) */
+  leftExtra?: ReactNode;
   /** 오른쪽 장 위쪽: 단어 입력칸, 만든 카드 */
   rightPage: ReactNode;
   /** 오른쪽 장 아래: 안내 글과 "판서하러 가기" 버튼 */
@@ -12,7 +14,7 @@ type NoteBookProps = {
 };
 
 // 선생님 노트(시안 C1). 실제 노트 화면(C1)과 튜토리얼(TU2, TU3)이 같이 쓴다. 도화지 좌표(1024×768)로 놓인다.
-export function NoteBook({ todayQuestion, pageRange, rightPage, footer }: NoteBookProps) {
+export function NoteBook({ todayQuestion, pageRange, leftExtra, rightPage, footer }: NoteBookProps) {
   return (
     <>
       {/* 탭: 노트 */}
@@ -45,10 +47,10 @@ export function NoteBook({ todayQuestion, pageRange, rightPage, footer }: NoteBo
 
           <div className="absolute left-7 top-[310px] flex gap-2">
             {pageRange ? <span className="rounded-full bg-cream px-3 py-1 text-[14px] text-ink">{pageRange}</span> : null}
-            <span className="rounded-full bg-sun px-3 py-1 text-[14px] text-ink">{copy.keywords.minCardsBadge}</span>
           </div>
-          <p className="absolute left-7 top-[356px] w-[380px] text-[15px] text-ink-soft">{copy.keywords.bookHint}</p>
-          <Image src="/images/note-sprout.svg" alt="" width={80} height={56} className="absolute left-[178px] top-[484px]" />
+          <p className="absolute left-7 top-[348px] w-[380px] text-[15px] leading-[1.45] text-ink-soft">{copy.keywords.bookHint}</p>
+          {leftExtra ? <div className="absolute left-7 top-[424px] w-[380px]">{leftExtra}</div> : null}
+          <Image src="/images/note-sprout.svg" alt="" width={80} height={56} className="absolute left-[178px] top-[500px]" />
 
           {/* 오른쪽 장 */}
           <div className="absolute left-[472px] top-7 flex w-[384px] flex-col gap-[14px]">{rightPage}</div>

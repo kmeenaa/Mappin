@@ -9,14 +9,16 @@ export const HOME_SCHOOL = { at: { x: 394, y: 406 }, height: 310 };
 export const HOME_SCHOOL_URL = "/models/school/schoolhouse.glb";
 
 // 화단: 작은 화단(가로 120, 현재 크기의 1/4 면적) 3개를 이어 붙인 긴 화단. 전체 가로 360. height는 눌러지는 자리의 높이
-export const HOME_PLANTER = { at: { x: 430, y: 506 }, width: 360, beds: 3, height: 70 };
+// 화단은 학교와 가운데가 맞도록 학교와 같은 가로 자리에 놓는다.
+export const HOME_GARDEN_X = HOME_SCHOOL.at.x - 4; // 모델의 눈에 보이는 가운데를 맞추려고 4만큼 더 옮김
+export const HOME_PLANTER = { at: { x: HOME_GARDEN_X, y: 506 }, width: 360, beds: 3, height: 70 };
 // 핀 꽃 8송이는 화단마다 3송이씩(마지막 화단은 2송이와 지금 키우는 꽃 자리)
-const BED_CENTERS = [310, 430, 550];
+const BED_CENTERS = [HOME_GARDEN_X - 120, HOME_GARDEN_X, HOME_GARDEN_X + 120];
 export const HOME_BLOOM_SLOTS: StagePoint[] = Array.from({ length: 8 }, (_, i) => ({
   x: BED_CENTERS[Math.floor(i / 3)] + ((i % 3) - 1) * 32,
   y: i % 2 === 0 ? 506 : 512,
 }));
-export const HOME_CURRENT_FLOWER_AT: StagePoint = { x: 582, y: 509 };
+export const HOME_CURRENT_FLOWER_AT: StagePoint = { x: HOME_GARDEN_X + 152, y: 509 };
 
 // 선생님(나): 학교 앞에 서 있다. 학생은 홈에 두지 않는다(숲에서 만난다)
 export const HOME_TEACHER = { feet: { x: 700, y: 462 }, height: 170 };
@@ -27,7 +29,7 @@ export const HOME_WALK = { minX: 50, maxX: 974, minY: 392, maxY: 748, speed: 95 
 // 선생님이 지나갈 수 없는 자리: 발이 닿는 점이 들어갈 수 없는 상자(도화지 좌표). 모델의 발자국에 여유를 조금 더한 크기
 export const HOME_BLOCKERS: { x: number; y: number; w: number; h: number }[] = [
   { x: 282, y: 372, w: 236, h: 62 }, // 학교
-  { x: 246, y: 484, w: 368, h: 34 }, // 화단
+  { x: HOME_GARDEN_X - 184, y: 484, w: 368, h: 34 }, // 화단
   { x: 816, y: 398, w: 112, h: 26 }, // 게시판
 ];
 

@@ -17,6 +17,7 @@ import { LetterEnvelope } from "@/components/home/LetterEnvelope";
 import { LetterPaper } from "@/components/home/LetterPaper";
 import { gardenLines } from "@/content/guide";
 import { HomeWorld, type WorldStatus } from "@/components/world/HomeWorld";
+import { playSfx } from "@/lib/sound/sfx";
 import {
   HOME_BOARD,
   HOME_PLANTER,
@@ -82,7 +83,7 @@ function taskRoute(task: HomeTask): string | null {
 // B0. 홈 (docs/screens.md B0). 학교 앞 마을.
 // 확대할 물건의 가운데(도화지 좌표)와 배율. 그 물건이 도화지 가운데에 오게 옮긴다.
 const ZOOMS = {
-  garden: { cx: 430, cy: 490, scale: 2.2 },
+  garden: { cx: HOME_PLANTER.at.x, cy: 490, scale: 2.2 },
   board: { cx: 872, cy: 356, scale: 2.8 },
 } as const;
 function zoomTransform(zoom: "garden" | "board" | null): string {
@@ -170,11 +171,13 @@ export default function HomePage() {
   async function handleWater() {
     if (!child || watering) return;
     setWatering(true);
+    playSfx("water");
     setTeacherAct((a) => ({ animation: "success", nonce: a.nonce + 1 }));
     const [next] = await Promise.all([api.waterGarden(child.id), new Promise((resolve) => window.setTimeout(resolve, 2000))]);
     setVillage((v) => (v ? { ...v, garden: next } : v));
     setWatering(false);
     if (next.current.stage === "bloom") {
+      playSfx("grow");
       setGardenPrompt("bloom");
       window.setTimeout(() => setGardenPrompt(null), 2200);
     } else {
@@ -314,6 +317,30 @@ export default function HomePage() {
         }}
       />
       </div>
+
+      {/* 눌러서 확대해 볼 수 있다는 표시. 마을이 켜지고 확대 중이 아닐 때만 보인다 */}
+      {world === "ready" && zoom === null && gardenPrompt === null ? (
+        <>
+          <button
+            type="button"
+            onClick={() => zoomTo("board")}
+            className="home-hint absolute z-10 flex items-center gap-1.5 rounded-full border-2 border-wood-light bg-paper px-3 py-1 text-[13px] text-wood-dark shadow-[0px_3px_8px_0px_#4a332626] hover:brightness-95"
+            style={{ left: HOME_BOARD.x + HOME_BOARD.w / 2 - 52, top: HOME_BOARD.y - 40 }}
+          >
+            <Icon name="search" />
+            {copy.homeB0.hintBoard}
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomTo("garden")}
+            className="home-hint absolute z-10 flex items-center gap-1.5 rounded-full border-2 border-wood-light bg-paper px-3 py-1 text-[13px] text-wood-dark shadow-[0px_3px_8px_0px_#4a332626] hover:brightness-95"
+            style={{ left: HOME_PLANTER.at.x - 42, top: HOME_PLANTER.at.y + 12 }}
+          >
+            <Icon name="search" />
+            {copy.homeB0.hintGarden}
+          </button>
+        </>
+      ) : null}
 
       {/* 3D 마을을 불러오는 동안은 화면 전체를 덮어 준비 과정이 보이지 않게 한다. 마을이 켜지면 걷힌다 */}
       {world === "loading" ? <LoadingCover message={copy.homeB0.loading} /> : null}

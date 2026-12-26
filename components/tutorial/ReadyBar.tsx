@@ -16,12 +16,15 @@ export function ReadyBar({ ratio, sparkle = false }: ReadyBarProps) {
     <div className="relative h-11 w-full" role="img" aria-label="수업 준비">
       <div className="absolute top-4 right-0 left-0 h-[22px] overflow-hidden rounded-full border-2 border-wood-light bg-cream">
         <div
-          className={`-mt-0.5 -ml-0.5 h-[22px] rounded-full bg-sun transition-[width] duration-700 ease-out ${sparkle ? "animate-[ready-shine_1.4s_ease-in-out_infinite]" : ""}`}
-          style={{ width: `calc(${clamped * 100}% + 4px)` }}
+          className={`h-full rounded-full border-2 border-wood-light bg-sun transition-[width] duration-700 ease-out ${sparkle ? "animate-[ready-shine_1.4s_ease-in-out_infinite]" : ""}`}
+          style={{ width: clamped === 0 ? 0 : `max(18px, ${clamped * 100}%)`, borderWidth: clamped === 0 ? 0 : undefined }}
         />
       </div>
       <div className="absolute top-2.5 h-[34px] w-1.5 bg-wood-dark" style={{ left: `${LANTERN_LINE * 100 - 0.3}%` }} />
-      <div className="absolute -top-1.5 h-[18px] w-[18px]" style={{ left: `calc(${LANTERN_LINE * 100}% - 8px)` }}>
+      <div
+        className={`absolute -top-1.5 h-[18px] w-[18px] transition-[filter] duration-500 ${clamped >= LANTERN_LINE ? "drop-shadow-[0_0_6px_#ffcf4a]" : ""}`}
+        style={{ left: `calc(${LANTERN_LINE * 100}% - 8px)` }}
+      >
         <Image src="/images/lantern-top.svg" alt="" width={10} height={5} className="absolute top-0.5 left-1/2 -translate-x-1/2" />
         <Image src="/images/lantern-body.svg" alt="" width={14} height={14} className="absolute top-[5px] left-0.5" />
       </div>
