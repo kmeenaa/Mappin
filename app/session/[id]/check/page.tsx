@@ -98,12 +98,15 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       itemId,
       createdAt: new Date().toISOString(),
     };
-    const updated = await reExplainItem(itemId, utterance);
-    setChatMessages((prev) => [
-      ...prev,
-      { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText },
-      ...(updated ? reactionMessages(updated) : []),
-    ]);
+    // 보낸 말을 바로 보여 주고, 학생의 답을 기다린다. 보내지 못했으면 지우고 입력칸에 되돌린다(MicInput)
+    setChatMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+    try {
+      const updated = await reExplainItem(itemId, utterance);
+      if (updated) setChatMessages((prev) => [...prev, ...reactionMessages(updated)]);
+    } catch (error) {
+      setChatMessages((prev) => prev.filter((message) => message.id !== utterance.id));
+      throw error;
+    }
   }
 
   async function handleHint(itemId: string) {

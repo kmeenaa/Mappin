@@ -7,7 +7,7 @@ import { copy } from "@/content/copy";
 import type { Board, Child, QuizItem, Utterance } from "@/lib/types";
 import { useQuizStore } from "@/stores/quizStore";
 import { boardWords } from "@/lib/rules/boardWords";
-import { routeForQuiz } from "@/lib/rules/quizRoutes";
+import { nextReteachItem, routeForQuiz } from "@/lib/rules/quizRoutes";
 import { MicInput, type ConfirmedUtterance } from "@/components/session/MicInput";
 import type { ChatMessage } from "@/components/session/ChatLog";
 import { Button } from "@/components/ui/Button";
@@ -43,6 +43,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   const [explained, setExplained] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
   const [composing, setComposing] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const quiz = useQuizStore((state) => state.quiz);
   const hydrate = useQuizStore((state) => state.hydrate);
@@ -165,8 +166,17 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
       itemId: itemIdParam,
       createdAt: new Date().toISOString(),
     };
-    await reExplainItem(itemIdParam, utterance);
+    // 보낸 말을 바로 보여 주고, 학생의 답을 기다린다. 보내지 못했으면 지우고 입력칸에 되돌린다(MicInput)
     setChatMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+    setSending(true);
+    try {
+      await reExplainItem(itemIdParam, utterance);
+    } catch (error) {
+      setChatMessages((prev) => prev.filter((message) => message.id !== utterance.id));
+      throw error;
+    } finally {
+      setSending(false);
+    }
   }
 
   async function handleHint() {
@@ -175,11 +185,10 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   }
 
   function handleContinue() {
-    const updated = useQuizStore.getState().quiz!;
-    const wrongItems = updated.items.filter((i) => i.result && i.result.state !== "correct");
-    const currentIdx = wrongItems.findIndex((i) => i.itemId === itemIdParam);
-    if (currentIdx < wrongItems.length - 1) {
-      router.push(`/quiz/${quizId}/reteach?item=${wrongItems[currentIdx + 1].itemId}`);
+    const next = nextReteachItem(quiz!, itemIdParam);
+    if (next) {
+      setChatMessages([]); // 같은 화면에서 문제만 바뀌므로 앞 문제의 대화를 비운다
+      router.push(`/quiz/${quizId}/reteach?item=${next.itemId}`);
     } else {
       router.push(`/quiz/${quizId}/grade`);
     }
@@ -296,7 +305,9 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
 
       <div className="absolute right-8 bottom-8 flex items-center gap-3">
         {canReExplain ? (
-          <Button onClick={() => router.push(`/quiz/${quizId}/solve?item=${itemIdParam}`)}>{copy.quiz.retrySolve}</Button>
+          <Button disabled={sending} onClick={() => router.push(`/quiz/${quizId}/solve?item=${itemIdParam}`)}>
+            {copy.quiz.retrySolve}
+          </Button>
         ) : (
           <>
             {/* 다시 설명해서 맞았다면, 가르친 판서도 고칠 수 있게 판서로 돌아가는 길을 연다 */}
