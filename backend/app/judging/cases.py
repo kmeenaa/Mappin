@@ -99,7 +99,8 @@ class LessonContent:
     @classmethod
     def from_bundle(cls, bundle: ContentBundle) -> "LessonContent":
         relations = {
-            r["id"]: RelationInfo(r["id"], r["word_a"], r["word_b"], r["relation_text"], r["reason_text"])
+            r["id"]: RelationInfo(r["id"], r["word_a"], r["word_b"], r["relation_text"], r["reason_text"],
+                                r.get("line_label_example") or "")
             for r in bundle.relations
         }
         by_question: dict[str, list[RelationInfo]] = {}

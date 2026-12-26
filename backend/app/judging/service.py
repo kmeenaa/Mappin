@@ -94,7 +94,7 @@ def prepare(
         raise ValueError(f"문항 {question_id}은 이 수업의 차시 문항이 아닙니다.")
 
     relations = [
-        RelationInfo(r.id, r.word_a, r.word_b, r.relation_text, r.reason_text)
+        RelationInfo(r.id, r.word_a, r.word_b, r.relation_text, r.reason_text, r.line_label_example or "")
         for r in db.scalars(
             select(Relation)
             .join(QuestionRelation, QuestionRelation.relation_id == Relation.id)

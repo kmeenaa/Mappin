@@ -5,7 +5,7 @@ ML의 함수는 이 모양만 지키면 그대로 바꿔 끼울 수 있습니다
     async def find_evidence(request: dict) -> dict
 
     request = {"question": {"id", "prompt"},
-               "relations": [{"id", "word_a", "word_b", "relation", "reason"}],
+               "relations": [{"id", "word_a", "word_b", "relation", "reason", "examples"?}],  # examples는 있을 때만
                "statements": [{"id", "source", "text"}]}       # 오래된 말부터
     return  = {"relations": [{"relation_id",
                               "relation_quote": {"statement_id", "text"} | None,

@@ -379,3 +379,11 @@ def test_finder_failure_is_logged(db, taught):
     assert call.status == LlmCallStatus.ERROR and call.retry_count == 1
     assert "모델 서버 오류" in call.response["error"]
     assert db.scalar(select(Judgement).where(Judgement.quiz_id == quiz.id)) is None
+
+
+def test_finder_input_carries_line_label_examples():
+    """시트 3 '선 위의 말 예시'는 찾는 LLM에 examples로 갑니다. 괄호 안내나 빈칸은 보내지 않습니다 (finder-v7)."""
+    muscle = RelationInfo("R7", "근육", "뼈", "(+)", "뼈에 붙은 근육이 줄어들거나 늘어나면 뼈가 따라 움직이기 때문", "움직여요, 당겨요")
+    assert muscle.as_finder_input()["examples"] == "움직여요, 당겨요"
+    assert "examples" not in RelationInfo("R39", "입", "소화기관", "소속", "(이유 없어도 맞음)", "(상자에 넣어도 됨)").as_finder_input()
+    assert "examples" not in MOVE.as_finder_input()
