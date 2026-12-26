@@ -60,4 +60,5 @@ Remove-Item Env:DATABASE_URL
 - **파일 저장 안 됨**: 서버 안에 저장한 파일은 다시 켜질 때 사라집니다. 저장할 것은 모두 DB에 넣습니다.
 - **프론트 주소 추가**: Vercel에 프론트를 올리면 Render의 `mappin-api` → **Environment**에서 `CORS_ORIGINS`를 `http://localhost:5173,https://<vercel 주소>`처럼 쉼표로 이어 고칩니다. 고치면 서버가 다시 켜집니다.
 - **음성 인식 키**: 같은 **Environment**에 `OPENAI_API_KEY`를 넣어야 `POST /lessons/{id}/stt`가 동작합니다. 없으면 그 API만 503("글로 써 줄래?")을 돌려주고 나머지는 그대로 동작합니다.
+- **AI 학생 키**: 같은 **Environment**에 `ANTHROPIC_API_KEY`를 넣으면 쪽지시험 채점과 AI 학생의 답에 Claude를 씁니다. 없으면 단어 맞추기와 고정 문장으로 대신하고, 서버 로그에 그 사실을 남깁니다.
 - **표를 바꿀 때**: Alembic 마이그레이션 파일을 만들어 `main`에 머지하면, 다음 배포 때 서버가 켜지면서 production에도 반영됩니다.

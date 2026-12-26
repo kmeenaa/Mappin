@@ -57,7 +57,7 @@ from app.models.enums import (
     QuestionPurpose,
     QuizStatus,
 )
-from app.quiz.llms import Llms, get_llms
+from app.quiz.llms import Llms, get_llms, run_llm
 from app.quiz.picking import forget_count, missed_key, pick_forgotten, pick_questions
 from app.quiz.rounds import FIRST_ROUND, REVISIT_ROUND, is_basic
 from app.quiz.speaker import Speaker, Spoken, same_answer, speak
@@ -409,7 +409,7 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
     finder = llms.finder_for(db, session.lesson_id)
     prepared = [prepare(db, session_id=session.id, question_id=q) for q in question_ids]
     judgements: dict[str, Judgement] = {}
-    for judged in asyncio.run(_run_all(prepared, finder)):
+    for judged in run_llm(_run_all(prepared, finder)):
         try:
             judgement = save(db, judged, quiz_id=quiz.id, trigger=JudgementTrigger.PRE_JUDGE, finder=finder)
         except FinderUnavailable:
@@ -447,7 +447,7 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
     answer_states = {
         q: AnswerState.FORGOTTEN if q in forgotten else AnswerState(states[q].value) for q in chosen
     }
-    spoken = asyncio.run(
+    spoken = run_llm(
         _speak_all(
             [(questions[q], answer_states[q], judgements[q].evidence, misconceptions[q]) for q in chosen],
             llms.speaker,
@@ -578,7 +578,7 @@ def re_explain(
         )
     finder = llms.finder_for(db, session.lesson_id)
     prepared = prepare(db, session_id=session.id, question_id=item.question_id, only_explanation_ids=only)
-    judged = asyncio.run(run(prepared, finder))
+    judged = run_llm(run(prepared, finder))
     try:
         judgement = save(db, judged, quiz_id=quiz.id, trigger=JudgementTrigger.RE_EXPLAIN, finder=finder)
     except FinderUnavailable:
@@ -588,7 +588,7 @@ def re_explain(
 
     question = db.get(Question, item.question_id)
     state = AnswerState(judgement.state.value)
-    said = asyncio.run(speak(question, state, judgement.evidence, _misconception(db, question.id), llms.speaker))
+    said = run_llm(speak(question, state, judgement.evidence, _misconception(db, question.id), llms.speaker))
     db.add(
         QuizAnswer(
             quiz_item_id=item.id,
