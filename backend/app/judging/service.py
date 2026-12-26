@@ -55,9 +55,7 @@ class Prepared:
 class Judged:
     prepared: Prepared
     call: FinderCall
-    evaluation: Evaluation | None  # 찾는 LLM과 대역이 모두 실패하면 None
-    fallback_call: FinderCall | None = None  # 찾는 LLM이 실패해서 대역(단어 맞추기)을 불렀을 때
-    fallback: Finder | None = None
+    evaluation: Evaluation | None  # 찾는 LLM이 실패하면 None
 
 
 def keyword_terms(db: Session, lesson_id: str) -> dict[str, list[str]]:
@@ -138,45 +136,39 @@ def prepare(
     )
 
 
-async def run(
-    prepared: Prepared,
-    finder: Finder,
-    *,
-    fallback: Finder | None = None,
-    timeout: float = 8.0,
-    retries: int = 1,
-) -> Judged:
-    """찾는 LLM을 부르고 규칙으로 상태를 정합니다. DB는 쓰지 않습니다.
-
-    찾는 LLM이 다시 시도까지 실패하고 fallback(단어 맞추기 대역)이 있으면 대역의 인용으로 판정합니다.
-    대역은 LLM보다 부정확하지만(평가용 정확도 C1 70.8%, 어려운 사례 51.7%), 아이가 같은 설명을
-    다시 보내야 하는 일을 막습니다. 다른 LLM(Sonnet 등)으로 넘기지는 않습니다.
-    """
+async def run(prepared: Prepared, finder: Finder, *, timeout: float = 8.0, retries: int = 1) -> Judged:
+    """찾는 LLM을 부르고 규칙으로 상태를 정합니다. DB는 쓰지 않습니다."""
     call = await call_finder(finder, prepared.request, timeout=timeout, retries=retries)
-    response, fallback_call = call.response, None
-    if response is None and fallback is not None:
-        fallback_call = await call_finder(fallback, prepared.request, timeout=timeout, retries=0)
-        response = fallback_call.response
     evaluation = None
-    if response is not None:
-        evaluation = evaluate(response, prepared.relations, prepared.statements, prepared.keyword_terms)
-    return Judged(prepared, call, evaluation, fallback_call, fallback if fallback_call else None)
+    if call.response is not None:
+        evaluation = evaluate(
+            call.response, prepared.relations, prepared.statements, prepared.keyword_terms
+        )
+    return Judged(prepared, call, evaluation)
 
 
 def save(
     db: Session, judged: Judged, *, quiz_id: int, trigger: JudgementTrigger, finder: Finder
 ) -> Judgement:
-    """LLM 호출 기록과 판정을 저장합니다(commit은 부르는 쪽에서). 찾는 LLM이 실패했으면 기록만 남기고 FinderUnavailable.
-
-    대역으로 판정했으면 실패한 호출과 대역 호출을 둘 다 기록하고, 판정은 대역 호출에 잇습니다.
-    """
-    session_id = db.get(Quiz, quiz_id).session_id
-    llm_call = _log_call(db, session_id, judged.prepared.request, judged.call, finder)
-    if judged.fallback_call is not None:
-        llm_call = _log_call(db, session_id, judged.prepared.request, judged.fallback_call, judged.fallback)
+    """LLM 호출 기록과 판정을 저장합니다(commit은 부르는 쪽에서). 찾는 LLM이 실패했으면 기록만 남기고 FinderUnavailable."""
+    call = judged.call
+    response = call.response or {}
+    llm_call = LlmCall(
+        session_id=db.get(Quiz, quiz_id).session_id,
+        role=LlmRole.FINDER,
+        model=str(response.get("model") or getattr(finder, "model", "unknown")),
+        prompt_version=str(response.get("prompt_version") or getattr(finder, "prompt_version", "unknown")),
+        request=judged.prepared.request,
+        response=call.response if call.response is not None else {"error": call.error},
+        latency_ms=call.latency_ms,
+        status=call.status,
+        retry_count=call.retry_count,
+    )
+    db.add(llm_call)
+    db.flush()
 
     if judged.evaluation is None:
-        raise FinderUnavailable(judged.call, llm_call.id)
+        raise FinderUnavailable(call, llm_call.id)
 
     judgement = Judgement(
         quiz_id=quiz_id,
@@ -191,24 +183,6 @@ def save(
     db.add(judgement)
     db.flush()
     return judgement
-
-
-def _log_call(db: Session, session_id: int, request: dict, call: FinderCall, finder: Finder | None) -> LlmCall:
-    response = call.response or {}
-    llm_call = LlmCall(
-        session_id=session_id,
-        role=LlmRole.FINDER,
-        model=str(response.get("model") or getattr(finder, "model", "unknown")),
-        prompt_version=str(response.get("prompt_version") or getattr(finder, "prompt_version", "unknown")),
-        request=request,
-        response=call.response if call.response is not None else {"error": call.error},
-        latency_ms=call.latency_ms,
-        status=call.status,
-        retry_count=call.retry_count,
-    )
-    db.add(llm_call)
-    db.flush()
-    return llm_call
 
 
 async def judge_question(

@@ -349,12 +349,8 @@ def _quiz_out(db: Session, quiz: Quiz) -> QuizOut:
 # ── 판정과 풀이 ─────────────────────────────────────────
 
 
-async def _run_all(prepared: list, finder: Finder, fallback: Finder | None) -> list[Judged]:
-    return await asyncio.gather(*(run(p, finder, fallback=fallback) for p in prepared))
-
-
-def _fallback(llms: Llms, db: Session, lesson_id: str) -> Finder | None:
-    return llms.fallback_for(db, lesson_id) if llms.fallback_for else None
+async def _run_all(prepared: list, finder: Finder) -> list[Judged]:
+    return await asyncio.gather(*(run(p, finder) for p in prepared))
 
 
 async def _speak_all(jobs: list[tuple], speaker: Speaker | None) -> list[Spoken]:
@@ -414,8 +410,7 @@ def start_quiz(quiz_id: int, db: Session = Depends(get_db), llms: Llms = Depends
     finder = llms.finder_for(db, session.lesson_id)
     prepared = [prepare(db, session_id=session.id, question_id=q) for q in question_ids]
     judgements: dict[str, Judgement] = {}
-    fallback = _fallback(llms, db, session.lesson_id)
-    for judged in run_llm(_run_all(prepared, finder, fallback)):
+    for judged in run_llm(_run_all(prepared, finder)):
         try:
             judgement = save(db, judged, quiz_id=quiz.id, trigger=JudgementTrigger.PRE_JUDGE, finder=finder)
         except FinderUnavailable:
@@ -584,7 +579,7 @@ def re_explain(
         )
     finder = llms.finder_for(db, session.lesson_id)
     prepared = prepare(db, session_id=session.id, question_id=item.question_id, only_explanation_ids=only)
-    judged = run_llm(run(prepared, finder, fallback=_fallback(llms, db, session.lesson_id)))
+    judged = run_llm(run(prepared, finder))
     try:
         judgement = save(db, judged, quiz_id=quiz.id, trigger=JudgementTrigger.RE_EXPLAIN, finder=finder)
     except FinderUnavailable:

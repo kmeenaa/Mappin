@@ -544,28 +544,6 @@ def test_finder_failure_keeps_quiz_scheduled(client, db, quiz_setup, quiz_id):
     assert {c.session_id for c in calls} == {session.id}  # 수업을 지우면 실패한 호출 기록도 지워짐
 
 
-def test_finder_failure_falls_back_to_keyword_finder(client, db, quiz_setup, quiz_id):
-    student, session = quiz_setup
-
-    async def broken(request):
-        raise RuntimeError("모델 서버 오류")
-
-    app.dependency_overrides[get_llms] = lambda: Llms(
-        finder_for=lambda db, lesson_id: broken, speaker=None, fallback_for=default_finder
-    )
-    items = _by_question(_start(client, student.id, quiz_id))
-    assert items  # 찾는 LLM이 실패해도 단어 맞추기로 판정해 시험을 냅니다
-    assert db.get(Quiz, quiz_id).status != QuizStatus.SCHEDULED
-
-    judgements = db.scalars(select(Judgement).where(Judgement.quiz_id == quiz_id)).all()
-    assert judgements
-    for j in judgements:  # 판정은 대역 호출에 잇고, 실패한 호출도 따로 남습니다
-        assert db.get(LlmCall, j.finder_call_id).model == "keyword-fake"
-    failed = db.scalars(select(LlmCall).where(LlmCall.status == LlmCallStatus.ERROR,
-                                              LlmCall.session_id == session.id)).all()
-    assert len(failed) == len(judgements)
-
-
 def test_speaker_answer_is_checked_against_state(client, db, quiz_setup, quiz_id):
     student, session = quiz_setup
 
