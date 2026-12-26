@@ -4,7 +4,7 @@
 - 정답과 반대되는 말이 그 관계를 말한 것보다 나중이면(또는 관계를 말한 적이 없으면) → 틀림
 - 관계를 말한 적이 없으면 → 빠짐
 - 관계는 말했는데 이유가 없으면 → 이유 없음
-  (시트 3의 이유가 "(이유 없어도 맞음)"인 관계는 이유를 묻지 않으므로 → 맞음)
+  (시트 3의 이유가 "(이유 없어도 맞음)"인 관계, 시트 4의 '이유 필요'가 X인 문항은 이유를 묻지 않으므로 → 맞음)
 - 관계와 이유가 모두 있으면 → 맞음
 
 문항 하나는 필요한 관계들을 모아서:
@@ -35,11 +35,12 @@ class RelationInfo:
     relation: str
     reason: str
     examples: str = ""  # 시트 3 '선 위의 말 예시' (예: "움직여요, 당겨요"). 짧은 이름 관계의 뜻을 알려 줌
+    reason_optional: bool = False  # 시트 4 '이유 필요'가 X인 문항. 이유를 찾기는 하지만 없어도 맞음
 
     @property
     def reason_needed(self) -> bool:
-        """시트 3의 이유 칸이 "(이유 없어도 맞음)"이면 관계만 말해도 맞음입니다 (예: 입 → 식도 이동)."""
-        return not re.sub(r"\s+", "", self.reason).startswith(REASON_FREE_MARK)
+        """시트 3의 이유 칸이 "(이유 없어도 맞음)"이거나 이유를 묻지 않는 문항이면 관계만 말해도 맞음입니다."""
+        return not self.reason_optional and not re.sub(r"\s+", "", self.reason).startswith(REASON_FREE_MARK)
 
     def as_finder_input(self) -> dict:
         item = {

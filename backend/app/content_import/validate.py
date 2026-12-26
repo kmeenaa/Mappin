@@ -358,6 +358,12 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
                 c.error(row.where(), f"OX 문항의 정답은 O 또는 X여야 합니다. (지금: {v['answer']})")
                 ok = False
 
+        # 비워 두면 이유까지 물음. X는 관계만 말해도 맞음
+        reason_mark = (_text(v["reason_needed"]) or "O").upper()
+        if reason_mark not in {"O", "X"}:
+            c.error(row.where(), f"'이유 필요'는 O, X 또는 빈칸이어야 합니다. (지금: {v['reason_needed']})")
+            ok = False
+
         rel_ids = _split_ids(v["relation_ids"])
         if not rel_ids:
             # 쪽지 시험도 기본 문제도 AI 학생이 풉니다. 아이가 이 관계를 가르쳤는지로 AI 학생의 답이 정해집니다.
@@ -404,6 +410,7 @@ def validate(sheets: dict[str, list[Row]]) -> ValidationResult:
             "hint_template": hint,
             "hint_keyword": hint_keyword,
             "concept_explanation": _text(v["concept_explanation"]),
+            "reason_needed": reason_mark == "O",
         })
         b.question_relations.extend({"question_id": q_id, "relation_id": r} for r in rel_ids)
 

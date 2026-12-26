@@ -1,6 +1,7 @@
 """판정 테스트: 시트 7 검증 사례, 인용 검사, 상태 규칙, 판서 문장, 찾는 LLM 호출, DB 저장."""
 
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -172,6 +173,17 @@ def test_reason_free_relation_is_correct_without_reason():
     assert relation_status(None, None, None, reason_needed=False) == RelationStatus.MISSING
 
 
+def test_question_without_reason_is_correct_with_relation_only():
+    # 시트 4의 '이유 필요'가 X인 문항. 같은 관계라도 다른 문항에서는 이유까지 물음
+    free = replace(R["R1"], reason_optional=True)
+    statements = _stmts("메뚜기는 벼를 먹어.")
+    said = {"relations": [{"relation_id": "R1", "relation_quote": _q("e1", "메뚜기는 벼를 먹어")}]}
+    assert evaluate(said, [R["R1"]], statements, TERMS).state == JudgementState.CONFUSED
+    assert evaluate(said, [free], statements, TERMS).state == JudgementState.CORRECT
+    assert evaluate({"relations": []}, [free], statements, TERMS).state == JudgementState.UNKNOWN
+    assert free.as_finder_input() == R["R1"].as_finder_input()  # 아이가 이유를 말했으면 그 말도 찾음
+
+
 def test_same_or_overlapping_quote_in_both_slots_is_wrong():
     # 찾는 LLM이 거꾸로 가르친 말을 맞는 말·틀린 말 양쪽에 적은 경우 (실험 A, Haiku E19). 헷갈림이 되면 AI 학생이 정답을 말함
     statements = _stmts("메뚜기가 개구리를 잡아먹어.")
@@ -331,6 +343,21 @@ def taught(db, lesson):
     db.add(quiz)
     db.flush()
     return session, quiz
+
+
+@pytest.mark.parametrize(("needed", "state"), [(True, JudgementState.CONFUSED), (False, JudgementState.CORRECT)])
+def test_question_reason_needed_is_used_when_judging(db, taught, needed, state):
+    session, quiz = taught
+    db.get(Question, "TQ1").reason_needed = needed
+    db.flush()
+
+    async def relation_only(request):
+        return {"relations": [{"relation_id": r["id"], "relation_quote": {"statement_id": s["id"], "text": s["text"]}}
+                              for r in request["relations"] for s in request["statements"][:1]]}
+
+    judgement = asyncio.run(judge_question(db, quiz_id=quiz.id, session_id=session.id, question_id="TQ1",
+                                           trigger=JudgementTrigger.PRE_JUDGE, finder=relation_only))
+    assert judgement.state == state
 
 
 def test_judge_question_saves_judgement_and_llm_call(db, taught):

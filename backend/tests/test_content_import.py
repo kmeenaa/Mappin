@@ -9,7 +9,7 @@ from tests.example_workbook import build_workbook, example_data
 
 Q_COLS = {name: i for i, name in enumerate([
     "id", "lesson_id", "prompt", "answer", "answer_reason", "relation_ids", "qtype",
-    "1", "2", "3", "4", "hint", "hint_keyword", "purpose", "concept",
+    "1", "2", "3", "4", "hint", "hint_keyword", "purpose", "concept", "reason_needed",
 ])}
 
 
@@ -118,6 +118,35 @@ def test_confusables_column_is_optional(tmp_path):
     assert result.errors == []
     assert all(k["confusables"] == [] for k in result.bundle.keywords)
     assert result.bundle.keywords[6]["memo"] == "상자 이름으로 쓰일 수 있음"  # 뒤 칸은 그대로 읽힘
+
+
+def test_reason_needed_column(tmp_path):
+    from app.judging.cases import LessonContent
+
+    data = example_data()
+    for row, mark in zip(data["4 문항"], ["O", None, "x", None]):
+        row += [None] * (Q_COLS["reason_needed"] + 1 - len(row))
+        row[Q_COLS["reason_needed"]] = mark
+    result = run(tmp_path, data)
+    assert result.errors == []
+    assert [q["reason_needed"] for q in result.bundle.questions] == [True, True, False, True]  # 비어 있으면 이유까지 물음
+    relations = LessonContent.from_bundle(result.bundle).relations_by_question
+    assert [r.reason_needed for r in relations["Q3"]] == [False]
+    assert all(r.reason_needed for r in relations["Q1"])
+
+    data["4 문항"][0][Q_COLS["reason_needed"]] = "아마도"
+    assert any("'이유 필요'" in m for m in messages(run(tmp_path, data).errors))
+
+
+def test_reason_needed_column_is_optional(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "sheet.xlsx"
+    build_workbook(example_data(), path)
+    wb = load_workbook(path)
+    wb["4 문항"].delete_cols(Q_COLS["reason_needed"] + 1)  # 아직 '이유 필요' 칸이 없는 시트
+    wb.save(path)
+    assert all(q["reason_needed"] for q in validate(read_workbook(path)).bundle.questions)
 
 
 def test_unknown_purpose_is_an_error(tmp_path):
