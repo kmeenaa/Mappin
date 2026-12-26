@@ -51,12 +51,11 @@ export default function WelcomePage() {
       <main className="relative z-10 flex flex-1 flex-col items-center justify-center gap-6 px-4">
         <div className="flex flex-col items-center gap-3">
           <TutorialOwl size={192} fallback={<Image src="/images/guide-sun.svg" alt="" width={192} height={192} priority />} />
-          <p className="text-[39px] text-wood-dark">{copy.welcome.guideName}</p>
         </div>
 
         <div className="relative mt-2 h-[230px] w-full max-w-[760px]" role="status" aria-live="polite">
           <div className="absolute inset-x-0 top-5 h-[210px] rounded-[64px] border-[3px] border-cream bg-paper shadow-[0px_4px_12px_0px_#4a332626]" />
-          <span className="absolute top-0 left-14 -rotate-4 rounded-full bg-leaf px-6 py-2 text-[20px] text-paper">{copy.welcome.guideName}</span>
+          <span className="absolute top-0 left-14 -rotate-4 rounded-full bg-leaf px-7 py-2.5 font-display text-[30px] leading-none whitespace-nowrap text-paper">{copy.welcome.guideName}</span>
           <div className="absolute top-[56px] left-[72px] flex h-[160px] w-[calc(100%-9rem)] flex-col justify-center text-[28px] leading-normal text-ink">
             {copy.welcome.pages[page].replace(/([.!?])\s+/g, "$1\n").split("\n").map((line) => (
               <p key={line} className="leading-[1.5]">

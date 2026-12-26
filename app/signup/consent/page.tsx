@@ -153,9 +153,19 @@ export default function ConsentPage() {
                     </button>
                   </div>
                   {expanded === row ? (
-                    <div className="ml-16 flex flex-col gap-1 rounded-xl bg-cream p-3 text-[14px] text-ink-soft">
-                      <p>{copy.consent.draftNotice}</p>
-                      <p>{copy.consent.items[row].onDecline}</p>
+                    <div className="ml-16 flex flex-col gap-2 rounded-xl bg-cream p-3 text-[14px] text-ink-soft">
+                      <dl className="flex flex-col gap-1.5">
+                        {copy.consent.items[row].details.map((d) => (
+                          <div key={d.label}>
+                            <dt className="text-[13px] text-ink">{d.label}</dt>
+                            <dd>{d.text}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <p className="border-t border-wood-light/40 pt-2">
+                        <span className="text-ink">{copy.consent.declineLabel}</span>{" "}
+                        {copy.consent.items[row].onDecline}
+                      </p>
                     </div>
                   ) : null}
                 </li>

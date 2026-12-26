@@ -1,4 +1,5 @@
 import type { Board } from "@/lib/types";
+import { placedBoard } from "@/lib/rules/placedBoard";
 
 const FACE_W = 232;
 const FACE_H = 124;
@@ -7,7 +8,8 @@ const CARD_W = 44;
 const CARD_H = 20;
 
 // 지난 판서 목록에 쓰는 작은 칠판 그림. 카드 위치를 비율대로 줄여서 흰 막대로 보여준다.
-export function MiniBoard({ board }: { board: Board }) {
+export function MiniBoard({ board: fullBoard }: { board: Board }) {
+  const board = placedBoard(fullBoard);
   const points = board.cards.map((c) => ({ id: c.id, x: c.x, y: c.y }));
   if (points.length === 0) return <svg width={FACE_W} height={FACE_H} aria-hidden />;
 

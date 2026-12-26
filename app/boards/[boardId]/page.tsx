@@ -1,12 +1,13 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
 import type { LessonPublic, Session } from "@/lib/types";
 import { lessonShortTitle } from "@/lib/rules/planView";
+import { placedBoard } from "@/lib/rules/placedBoard";
 import { BoardCanvas, type BoardCanvasHandle } from "@/components/board/BoardCanvas";
 import { Button } from "@/components/ui/Button";
 
@@ -32,7 +33,9 @@ export default function BoardDetailPage({ params }: { params: Promise<{ boardId:
     };
   }, [sessionId]);
 
-  if (!session) return null;
+  const board = useMemo(() => (session ? placedBoard(session.board) : null), [session]);
+
+  if (!session || !board) return null;
 
   return (
     <main className="flex h-dvh flex-col">
@@ -47,10 +50,11 @@ export default function BoardDetailPage({ params }: { params: Promise<{ boardId:
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1">
+      {/* 선, 상자 테두리, 화살표가 분필색(흰색)이라 칠판색 바탕 위에서만 보인다 */}
+      <div className="min-h-0 flex-1 bg-board">
         <BoardCanvas
           ref={canvasRef}
-          board={session.board}
+          board={board}
           mode="move"
           groupSelection={[]}
           linkFrom={null}
