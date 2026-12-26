@@ -1,9 +1,11 @@
 // 백엔드 JSON(snake_case, 숫자 id)과 화면이 쓰는 모양(lib/types.ts, 글자 id)을 서로 바꾼다.
 
-import type { Board, BoardCoverage, BoardSaveResult, LessonStep, Quiz, QuizItem, Session, Utterance } from "@/lib/types";
+import { childSchema } from "@/lib/api/contract";
+import type { Board, BoardCoverage, BoardSaveResult, Child, LessonStep, Quiz, QuizItem, Session, Utterance } from "@/lib/types";
 import type {
   BackendBoard,
   BackendBoardSaved,
+  BackendChild,
   BackendCoverage,
   BackendExplanation,
   BackendQuiz,
@@ -11,6 +13,22 @@ import type {
   BackendQuizSummary,
   BackendSessionDetail,
 } from "@/lib/api/backend/schemas";
+
+// 백엔드의 pet(가르치는 AI 학생)이 화면의 student다. 선생님 모습과 동물이 화면이 아는 값인지도 확인한다.
+export function toChild(child: BackendChild): Child {
+  return childSchema.parse({
+    id: String(child.id),
+    nickname: child.nickname,
+    grade: child.grade,
+    teacher: child.teacher,
+    student: child.pet,
+    hasPin: child.has_pin,
+    welcomedAt: child.welcomed_at,
+    practiceDoneAt: child.practice_done_at,
+    voiceAllowed: child.voice_allowed,
+    friendsAllowed: child.friends_allowed,
+  });
+}
 
 // 백엔드는 선을 from → to(forward) 아니면 양쪽(both)으로 읽는다. 그래서 반대 방향 화살표는 양 끝을 바꿔 보낸다.
 export function toBackendBoard(board: Board): BackendBoard {

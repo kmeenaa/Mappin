@@ -1,8 +1,8 @@
 // 백엔드에 요청을 보내고, 응답이 약속한 모양인지 확인한다.
 
+import { BASE_URL } from "@/lib/api/backend/config";
+import { clearLogin, loginToken } from "@/lib/api/backend/login";
 import { apiErrorBodySchema } from "@/lib/api/contract";
-
-export const BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "https://mappin-api-xe0p.onrender.com").replace(/\/+$/, "");
 
 // Render 무료 서버는 15분 동안 요청이 없으면 잠들고, 깨어나거나 다시 배포되는 데 1분 남짓 걸린다.
 // 그동안은 연결이 안 되므로, 읽는 요청은 이 시간 안에서 다시 시도한다.
@@ -21,14 +21,41 @@ const reading = new Map<string, Promise<unknown>>();
 // 서버에 닿지 못했다: 연결 실패, 시간 초과, 또는 서버 대신 Render가 돌려준 502·503·504.
 class Unreachable extends Error {}
 
+// 서버가 이유를 말하며 거절했다.
+export class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 let lastAnswerAt = -Infinity;
 
-async function send(method: string, path: string, body?: unknown, timeout = TIMEOUT_MS): Promise<unknown> {
+type SendOptions = { body?: unknown; token?: string | null; anonymous?: boolean; timeout?: number };
+
+// 로그인이 없거나 끝났으면 로그인 화면(A6)으로 보낸다. 화면이 바뀌는 동안 오류가 보이지 않게 답을 주지 않고 기다린다.
+function leaveToLogin(): Promise<never> {
+  clearLogin();
+  window.location.assign("/login");
+  return new Promise(() => {});
+}
+
+async function send(
+  method: string,
+  path: string,
+  { body, token = null, anonymous = false, timeout = TIMEOUT_MS }: SendOptions = {},
+): Promise<unknown> {
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}${path}`, {
       method,
-      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
   } catch (cause) {
@@ -39,16 +66,18 @@ async function send(method: string, path: string, body?: unknown, timeout = TIME
   const parsed = res.ok ? null : apiErrorBodySchema.safeParse(json);
   if (parsed && !parsed.success && [502, 503, 504].includes(res.status)) throw new Unreachable(FALLBACK_MESSAGE);
   lastAnswerAt = Date.now();
-  if (parsed) throw new Error(parsed.success ? parsed.data.detail : FALLBACK_MESSAGE);
+  // 그사이 로그아웃하거나 다시 로그인했으면, 예전 토큰의 401로 지금 로그인을 끊지 않는다.
+  if (res.status === 401 && !anonymous && token === loginToken()) return leaveToLogin();
+  if (parsed) throw new ServerError(parsed.success ? parsed.data.detail : FALLBACK_MESSAGE, res.status);
   return json;
 }
 
 // 여러 번 보내도 괜찮은 읽기만 다시 시도한다. 인터넷이 끊긴 것이면 기다리지 않는다.
-async function read(path: string): Promise<unknown> {
+async function read(path: string, token: string | null = null): Promise<unknown> {
   const deadline = Date.now() + WAKE_MS;
   for (;;) {
     try {
-      return await send("GET", path, undefined, Math.min(TIMEOUT_MS, deadline - Date.now()));
+      return await send("GET", path, { token, timeout: Math.min(TIMEOUT_MS, deadline - Date.now()) });
     } catch (error) {
       const giveUp = Date.now() + RETRY_DELAY_MS >= deadline || navigator.onLine === false;
       if (!(error instanceof Unreachable) || giveUp) throw error;
@@ -65,7 +94,7 @@ async function waitUntilAwake(): Promise<void> {
 export async function get<T>(path: string, schema: Schema<T>): Promise<T> {
   let pending = reading.get(path);
   if (!pending) {
-    const started = read(path).finally(() => {
+    const started = read(path, loginToken()).finally(() => {
       if (reading.get(path) === started) reading.delete(path);
     });
     reading.set(path, started);
@@ -74,10 +103,18 @@ export async function get<T>(path: string, schema: Schema<T>): Promise<T> {
   return schema.parse(await pending);
 }
 
-export async function write<T>(method: "POST" | "PUT", path: string, schema: Schema<T>, body?: unknown): Promise<T> {
+// anonymous: 가입, 로그인처럼 로그인 전에 쓰는 요청. 401이어도 로그인 화면으로 보내지 않는다.
+export async function write<T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  schema: Schema<T>,
+  body?: unknown,
+  { anonymous = false } = {},
+): Promise<T> {
+  const token = anonymous ? null : loginToken();
   try {
     await waitUntilAwake();
-    return schema.parse(await send(method, path, body));
+    return schema.parse(await send(method, path, { body, token, anonymous }));
   } finally {
     reading.clear();
   }

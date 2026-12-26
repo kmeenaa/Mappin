@@ -6,6 +6,41 @@ import { aiStateSchema, evidenceSchema, quizItemTypeSchema, quizKindSchema } fro
 
 export const studentSchema = z.object({ id: z.number(), today: z.string() });
 
+// --- 보호자 계정과 아이 프로필 ---
+
+export const tokenSchema = z.object({ token: z.string() });
+export const emailCheckSchema = z.object({ available: z.boolean() });
+export const checkSchema = z.object({ ok: z.boolean() });
+
+// pet은 아이가 가르치는 AI 학생이다 (화면에서는 student).
+export const childSchema = z.object({
+  id: z.number(),
+  nickname: z.string(),
+  grade: z.number(),
+  teacher: z.string(),
+  pet: z.object({ animal: z.string(), name: z.string() }).nullable(),
+  has_pin: z.boolean(),
+  welcomed_at: z.string().nullable(),
+  practice_done_at: z.string().nullable(),
+  voice_allowed: z.boolean(),
+  friends_allowed: z.boolean(),
+});
+
+export const connectCodeSchema = z.object({ code: z.string(), expires_at: z.string() });
+export const connectedSchema = z.object({ token: z.string(), child: childSchema });
+
+const consentSchema = z.object({ agreed: z.boolean(), at: z.string() });
+
+export const consentsSchema = z.object({
+  terms: consentSchema,
+  child_data: consentSchema,
+  voice: consentSchema,
+  research: consentSchema,
+  friends_visibility: consentSchema,
+});
+
+// --- 수업과 시험 ---
+
 const homeLessonSchema = z.object({
   id: z.string(),
   unit_name: z.string(),
@@ -159,6 +194,8 @@ export const quizSchema = quizSummarySchema.extend({
 
 export const quizFinishedSchema = z.object({ next_quiz: scheduledQuizSchema.nullable() });
 
+export type BackendChild = z.infer<typeof childSchema>;
+export type BackendConsents = z.infer<typeof consentsSchema>;
 export type BackendHome = z.infer<typeof homeSchema>;
 export type BackendLesson = z.infer<typeof lessonSchema>;
 export type BackendBoard = z.infer<typeof boardSchema>;

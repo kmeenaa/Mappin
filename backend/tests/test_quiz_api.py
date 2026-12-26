@@ -528,7 +528,7 @@ def test_followup_prefers_what_was_wrong_before(client, db, quiz_setup, quiz_id)
 
 
 def test_finder_failure_keeps_quiz_scheduled(client, db, quiz_setup, quiz_id):
-    student, _ = quiz_setup
+    student, session = quiz_setup
 
     async def broken(request):
         raise RuntimeError("모델 서버 오류")
@@ -541,10 +541,11 @@ def test_finder_failure_keeps_quiz_scheduled(client, db, quiz_setup, quiz_id):
     calls = db.scalars(select(LlmCall).where(LlmCall.status == LlmCallStatus.ERROR,
                                              LlmCall.request["question"]["id"].astext.like("TQ%"))).all()
     assert len(calls) == 4
+    assert {c.session_id for c in calls} == {session.id}  # 수업을 지우면 실패한 호출 기록도 지워짐
 
 
 def test_speaker_answer_is_checked_against_state(client, db, quiz_setup, quiz_id):
-    student, _ = quiz_setup
+    student, session = quiz_setup
 
     async def always_x(request):
         return {"answer": "X", "reason": "그냥요.", "model": "fake-speaker", "prompt_version": "t1"}
@@ -560,6 +561,7 @@ def test_speaker_answer_is_checked_against_state(client, db, quiz_setup, quiz_id
     assert answers[items["TQ1"]["item_id"]].used_fallback is True
     assert answers[items["TQ3"]["item_id"]].used_fallback is False
     call = db.get(LlmCall, answers[items["TQ3"]["item_id"]].speaker_call_id)
+    assert call.session_id == session.id
     assert call.role == LlmRole.SPEAKER and call.model == "fake-speaker"
     # 말하는 LLM에는 정답과 정답 이유를 넘기지 않습니다
     assert set(call.request["question"]) == {"prompt", "qtype", "choices"} and call.request["state"] == "unknown"

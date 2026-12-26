@@ -6,7 +6,16 @@ FastAPI가 이 모양으로 요청을 검사하고, /docs 화면에도 그대로
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, computed_field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
 from app.clock import KST
 from app.quiz.rounds import QuizKind, quiz_kind
@@ -29,6 +38,130 @@ class _Out(BaseModel):
     """DB 모델 객체를 그대로 넣어도 읽을 수 있게 합니다."""
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── 보호자 계정 ────────────────────────────────────────
+
+Email = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"),
+    AfterValidator(str.lower),
+]
+
+
+class EmailCheckIn(BaseModel):
+    email: Email
+
+
+class EmailCheckOut(BaseModel):
+    available: bool
+
+
+class ConsentSelections(BaseModel):
+    terms: bool
+    child_data: bool
+    voice: bool
+    research: bool
+    friends_visibility: bool
+
+
+class SignupIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=20)]
+    email: Email
+    password: str = Field(min_length=8, max_length=200)
+    consents: ConsentSelections
+    consent_version: str = Field(min_length=1, max_length=50, description="화면에 보여 준 동의서의 버전")
+
+
+class LoginIn(BaseModel):
+    email: Email
+    password: str = Field(max_length=200)
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class TokenOut(BaseModel):
+    token: str = Field(description="다음 요청부터 Authorization: Bearer <token>으로 보냅니다")
+    expires_at: KstDatetime
+
+
+class CheckResult(BaseModel):
+    ok: bool
+
+
+class ConsentState(BaseModel):
+    agreed: bool
+    version: str
+    at: KstDatetime
+
+
+class ConsentIn(BaseModel):
+    agreed: bool
+    version: str = Field(min_length=1, max_length=50)
+
+
+# ── 아이 프로필 ────────────────────────────────────────
+
+Nickname = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8)]
+# 선생님 모습과 동물의 목록은 화면(lib/teachers.ts, content/students.ts)에 있어서 여기서는 형식만 봅니다.
+LookId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,20}$")]
+
+
+class PetName(BaseModel):
+    name: Nickname
+
+
+class Pet(PetName):
+    animal: LookId
+
+
+class ChildCreate(BaseModel):
+    nickname: Nickname
+    teacher: LookId
+    grade: Literal[5] = 5
+
+
+class ChildUpdate(BaseModel):
+    nickname: Nickname
+
+
+class ChildOut(BaseModel):
+    id: int
+    nickname: str
+    grade: int
+    teacher: str
+    pet: Pet | None = Field(description="아이가 가르치는 AI 학생. 아직 고르지 않았으면 null")
+    has_pin: bool
+    welcomed_at: KstDatetime | None
+    practice_done_at: KstDatetime | None
+    voice_allowed: bool
+    friends_allowed: bool
+
+
+class PinIn(BaseModel):
+    pin: str = Field(pattern=r"^[0-9]{4}$")
+
+
+class ConnectCodeOut(BaseModel):
+    code: str
+    expires_at: KstDatetime
+
+
+class ConnectIn(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ConnectOut(TokenOut):
+    child: ChildOut
+
+
+class DevCharacters(BaseModel):
+    """보낸 칸만 바꿉니다. pet을 null로 보내면 아직 고르지 않은 상태로 돌아갑니다."""
+
+    teacher: LookId | None = None
+    pet: Pet | None = None
 
 
 # ── 학생 ──────────────────────────────────────────────

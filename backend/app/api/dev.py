@@ -3,9 +3,12 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.api.account import own_child
+from app.api.children import children_out
 from app.api.common import get_student, student_out
 from app.db import get_db
-from app.schemas import SkipDays, StudentOut
+from app.models import Student
+from app.schemas import ChildOut, DevCharacters, SkipDays, StudentOut
 
 router = APIRouter(prefix="/dev", tags=["팀 전용"])
 
@@ -17,3 +20,14 @@ def skip_days(student_id: int, body: SkipDays, db: Session = Depends(get_db)) ->
     student.day_offset += body.days
     db.commit()
     return student_out(student)
+
+
+@router.put("/children/{child_id}/characters", response_model=ChildOut)
+def set_characters(body: DevCharacters, child: Student = Depends(own_child), db: Session = Depends(get_db)) -> ChildOut:
+    """선생님 모습과 AI 학생을 바로 바꿉니다. 화면의 개발자 모드가 씁니다."""
+    if body.teacher is not None:
+        child.teacher = body.teacher
+    if "pet" in body.model_fields_set:
+        child.pet_animal, child.pet_name = (body.pet.animal, body.pet.name) if body.pet else (None, None)
+    db.commit()
+    return children_out(db, [child])[0]

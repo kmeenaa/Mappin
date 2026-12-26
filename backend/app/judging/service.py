@@ -25,6 +25,7 @@ from app.models import (
     LlmCall,
     Question,
     QuestionRelation,
+    Quiz,
     Relation,
     TeachingSession,
 )
@@ -153,6 +154,7 @@ def save(
     call = judged.call
     response = call.response or {}
     llm_call = LlmCall(
+        session_id=db.get(Quiz, quiz_id).session_id,
         role=LlmRole.FINDER,
         model=str(response.get("model") or getattr(finder, "model", "unknown")),
         prompt_version=str(response.get("prompt_version") or getattr(finder, "prompt_version", "unknown")),

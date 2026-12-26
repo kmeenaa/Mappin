@@ -30,7 +30,7 @@ def _home_quiz(quiz: Quiz, lesson_id: str, today: date) -> HomeQuiz:
 
 @router.post("", status_code=201, response_model=StudentOut)
 def create_student(body: StudentCreate, db: Session = Depends(get_db)) -> StudentOut:
-    """학생을 만듭니다. 로그인 방식이 정해질 때까지 쓰는 임시 방식입니다."""
+    """보호자 없는 시험용 학생을 만듭니다. 실제 아이는 POST /children으로 만듭니다."""
     student = Student(nickname=body.nickname.strip(), grade=body.grade, day_offset=0)
     db.add(student)
     db.commit()
