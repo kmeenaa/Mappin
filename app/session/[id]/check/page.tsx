@@ -36,12 +36,14 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   const [board, setBoard] = useState<Board | null>(null);
   const [showBoard, setShowBoard] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [finishState, setFinishState] = useState<"idle" | "saving" | "error">("idle");
 
   const quiz = useQuizStore((state) => state.quiz);
   const hydrate = useQuizStore((state) => state.hydrate);
   const start = useQuizStore((state) => state.start);
   const reExplainItem = useQuizStore((state) => state.reExplainItem);
   const requestHint = useQuizStore((state) => state.requestHint);
+  const finish = useQuizStore((state) => state.finish);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,8 +104,16 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     await requestHint(itemId, (item.hints.length + 1) as 1 | 2);
   }
 
-  function goNext() {
+  async function goNext() {
     if (currentIndex >= (quiz?.items.length ?? 0) - 1) {
+      // 기본 문제를 끝낸 것으로 저장한다. 저장하지 않으면 홈의 오늘 할 일에 "이어서"로 계속 남는다.
+      setFinishState("saving");
+      try {
+        await finish();
+      } catch {
+        setFinishState("error"); // 이 화면에 남아 다시 누를 수 있다
+        return;
+      }
       router.push(`/session/${sessionId}/done`);
     } else {
       const nextItem = quiz?.items[currentIndex + 1];
@@ -140,7 +150,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     <SessionShell
       layout="stage"
       currentStep="check"
-      saveStatus="saved"
+      saveStatus={finishState === "idle" ? "saved" : finishState}
       onExit={() => router.push("/home")}
     >
       {/* 왼쪽: 확인 문제 카드 */}
@@ -272,7 +282,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
         </p>
       ) : null}
       <div className="absolute right-8 bottom-8">
-        <Button className="h-[55px] whitespace-nowrap" disabled={!resolved} onClick={goNext}>
+        <Button className="h-[55px] whitespace-nowrap" disabled={!resolved || finishState === "saving"} onClick={goNext}>
           {isLast ? copy.check.finishCheck : copy.check.next}
         </Button>
       </div>
