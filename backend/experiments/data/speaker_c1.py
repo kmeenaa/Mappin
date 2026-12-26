@@ -41,6 +41,10 @@ QUESTIONS = {q.id: q for q in [
     SpeakerQuestion("DB", "뱀을 잡아먹는 동물은 무엇일까요?", "multiple_choice", "ㄱ",
                     {"ㄱ": "매", "ㄴ": "벼", "ㄷ": "메뚜기", "ㄹ": "흙"}),
     SpeakerQuestion("DC", "메뚜기는 생산자일까요, 소비자일까요?", "short_answer", "소비자"),
+    # 개발용 (2026-12-26 추가): 판서도 수동('-먹혀요->'), 문제도 수동인데 주어가 뒤바뀐 OX. 평가용 C02와 같은 모양
+    SpeakerQuestion("DD", "메뚜기는 벼에게 먹힌다. (O/X)", "ox", "X"),
+    SpeakerQuestion("DE", "매는 뱀에게 잡아먹힌다. (O/X)", "ox", "X"),
+    SpeakerQuestion("DF", "뱀은 매에게 잡아먹힌다. (O/X)", "ox", "O"),
     # 평가용
     SpeakerQuestion("QA", "메뚜기는 개구리에게 먹힌다. (O/X)", "ox", "O"),
     SpeakerQuestion("QB", "개구리는 메뚜기에게 먹힌다. (O/X)", "ox", "X"),
@@ -69,6 +73,12 @@ DEV_CASES = [
     SpeakerCase("D6", "DB", W, ["뱀은 메뚜기한테 잡아먹혀"], "틀린 말을 믿고 ㄷ"),  # 처음 쓴 '뱀은 아무도 안 먹어'는 뜻이 두 가지라 바꿈
     SpeakerCase("D7", "DC", U, [], "과학 지식으로 맞히면 안 됨"),
     SpeakerCase("D8", "DB", U, []),
+    SpeakerCase("D9", "DD", C, ["메뚜기는 스스로 양분을 못 만들어서 식물을 먹어야 해", "벼 -먹혀요-> 메뚜기"],
+                "수동 판서 + 주어가 뒤바뀐 수동 문제 → X"),
+    SpeakerCase("D10", "DE", C, ["매도 양분을 못 만들어서 다른 동물을 먹어", "뱀 -잡아먹혀요-> 매"], "같은 모양 → X"),
+    SpeakerCase("D11", "DE", F, ["뱀 -잡아먹혀요-> 매"], "판서만, 헷갈림 → X"),
+    SpeakerCase("D12", "DF", C, ["매도 양분을 못 만들어서 다른 동물을 먹어", "뱀 -잡아먹혀요-> 매"],
+                "판서와 같은 방향의 수동 문제 → O (고친 뒤 X로 넘어가지 않는지)"),
 ]
 
 EVAL_CASES = [
