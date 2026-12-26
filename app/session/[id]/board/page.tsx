@@ -32,10 +32,12 @@ function nextFreePosition(placedCount: number): { x: number; y: number } {
 export default function BoardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: sessionId } = use(params);
   const router = useRouter();
-  // 쪽지시험에서 틀린 문제를 설명하다가 판서를 고치러 온 경우: 고치고 나면 그 문제의 다시 설명으로 돌아간다.
+  // 틀린 문제를 설명하다가 판서를 고치러 온 경우: 고치고 나면 그 문제로 돌아간다.
+  // 쪽지시험(D4)은 ?quiz=, 확인 문제(C5)는 ?from=check로 온다.
   const searchParams = useSearchParams();
   const returnQuizId = searchParams.get("quiz");
   const returnItemId = searchParams.get("item");
+  const fromCheck = searchParams.get("from") === "check";
 
   const [lesson, setLesson] = useState<LessonPublic | null>(null);
   const [ready, setReady] = useState(false);
@@ -104,10 +106,13 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const coveragePassed = coverage?.passed ?? false;
 
   async function handleProceed() {
-    if (returnQuizId) {
-      // 수업 단계는 그대로 두고 고친 판서만 저장한 뒤, 쪽지시험의 다시 설명으로 돌아간다.
+    if (returnQuizId || fromCheck) {
+      // 수업 단계는 그대로 두고 고친 판서만 저장한 뒤, 풀던 문제로 돌아간다.
       await retrySave();
-      router.push(`/quiz/${returnQuizId}/reteach${returnItemId ? `?item=${returnItemId}` : ""}`);
+      // 저장하지 못했으면 고친 판서가 사라지지 않게 이 화면에 남는다.
+      if (useBoardStore.getState().saveStatus === "error") return;
+      const back = returnQuizId ? `/quiz/${returnQuizId}/reteach` : `/session/${sessionId}/check`;
+      router.push(`${back}${returnItemId ? `?item=${returnItemId}` : ""}`);
       return;
     }
     if (!coveragePassed && coverage) {

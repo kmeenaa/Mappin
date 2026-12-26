@@ -45,6 +45,7 @@ beforeEach(async () => {
     "GET /sessions/21": sessionDetail(),
   };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (new URL(url).pathname === "/health") return new Response(JSON.stringify({ status: "ok" }));
     const call = { method: init.method!, path: new URL(url).pathname, body: init.body ? JSON.parse(init.body as string) : undefined };
     calls.push(call);
     const reply = replies[`${call.method} ${call.path}`];
