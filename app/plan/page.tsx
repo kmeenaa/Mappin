@@ -50,13 +50,6 @@ type ChipSpec = {
 };
 type DragState = { spec: ChipSpec; x: number; y: number; moved: boolean };
 
-function toIsoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, "0");
-  const d = `${date.getDate()}`.padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function shortDate(date: string): string {
   const [, month, day] = date.split("-").map(Number);
   return `${month}월 ${day}일`;
@@ -83,10 +76,11 @@ export default function PlanPage() {
   const [selected, setSelected] = useState<ChipSpec | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
 
-  const today = useMemo(() => toIsoDate(new Date()), []);
+  const [today, setToday] = useState("");
 
   const loadAll = useCallback(async (id: string) => {
-    const [lessonList, sessionList, quizList, units] = await Promise.all([
+    const [todayNow, lessonList, sessionList, quizList, units] = await Promise.all([
+      api.getToday(id),
       api.getLessons(),
       api.getSessionsForChild(id),
       api.getQuizzesForChild(id),
@@ -106,6 +100,7 @@ export default function PlanPage() {
     maps.forEach((map) =>
       map.nodes.forEach((node) => (bloomByLesson[node.lessonId] = node.tree)),
     );
+    setToday(todayNow);
     setLessons(lessonList);
     setSessions(sessionList);
     setQuizzes(quizList);
