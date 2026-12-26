@@ -42,6 +42,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   const start = useQuizStore((state) => state.start);
   const reExplainItem = useQuizStore((state) => state.reExplainItem);
   const requestHint = useQuizStore((state) => state.requestHint);
+  const finish = useQuizStore((state) => state.finish);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,8 +103,10 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     await requestHint(itemId, (item.hints.length + 1) as 1 | 2);
   }
 
-  function goNext() {
+  async function goNext() {
     if (currentIndex >= (quiz?.items.length ?? 0) - 1) {
+      // 확인 문제를 끝냈다고 알려 둔다. 안 그러면 마무리 화면이 또 확인 문제를 풀라고 한다
+      await finish();
       router.push(`/session/${sessionId}/done`);
     } else {
       const nextItem = quiz?.items[currentIndex + 1];

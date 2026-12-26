@@ -240,8 +240,8 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
 
           {/* 설명하러 가기 (시안 C2: 오른쪽 아래) */}
           <div className="absolute right-8 bottom-8 z-20 flex items-center">
-            <Button onClick={handleProceed} disabled={!hasLine} className="h-[55px]">
-              {copy.board.next}
+            <Button onClick={handleProceed} disabled={!returnQuizId && !hasLine} className="h-[55px]">
+              {returnQuizId ? copy.board.backToQuiz : copy.board.next}
             </Button>
           </div>
           {!hasLine && nextReason ? (

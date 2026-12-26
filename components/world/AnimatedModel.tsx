@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useAnimations, useGLTF } from "@react-three/drei";
-import { LoopOnce, type AnimationAction, type Group } from "three";
+import { Group, LoopOnce, Vector3, type AnimationAction, type Object3D } from "three";
 import { fitModel, GroundShadow } from "@/components/world/Model";
 import { ModelBoundary } from "@/components/world/ModelBoundary";
 import { useTilt } from "@/components/world/tilt";
@@ -24,6 +24,14 @@ type Overlay = {
   fall: number; // 다 빠지기까지 걸리는 시간(초)
   minHold: number; // 한 번 올리면 적어도 이만큼은 유지한다(초)
 };
+// 손에 쥐는 물건(연필 등). 손뼈에 붙여서 동작을 따라 움직인다. length는 물건의 긴 쪽을 캐릭터 키의 몇 배로 할지
+export type HeldItem = {
+  url: string;
+  bone: string;
+  length: number;
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+};
 type Props = {
   url: string;
   at: StagePoint;
@@ -31,6 +39,8 @@ type Props = {
   animation: string;
   occasional?: Occasional; // 기본 동작 사이사이에 한 번씩 하는 동작
   overlay?: Overlay;
+  /** 손에 쥐는 물건. 없으면 빈손 */
+  hold?: HeldItem;
   /** nonce가 바뀔 때마다 이 동작을 한 번 한다(학생을 눌렀을 때 손 흔들기처럼) */
   burst?: { animation: string; nonce: number };
   rotationY?: number;
@@ -66,6 +76,29 @@ function switchTo(
   current.current = next;
 }
 
+// 손뼈에 물건을 붙인다. 물건이 안 불러와져도 학생은 그대로 보인다(빈손).
+function HeldProp({ root, body, hold, worldHeight }: { root: Object3D; body: RefObject<Group | null>; hold: HeldItem; worldHeight: number }) {
+  const gltf = useGLTF(hold.url);
+  useEffect(() => {
+    const bone = root.getObjectByName(hold.bone);
+    if (!bone) return;
+    body.current?.updateWorldMatrix(true, true);
+    const boneScale = bone.getWorldScale(new Vector3()).x || 1;
+    const item = gltf.scene.clone(true);
+    const wrap = new Group();
+    // 물건 모델의 긴 쪽은 1.9(연필). 손뼈의 크기가 얼마든 캐릭터 키 기준의 길이가 되게 맞춘다
+    wrap.scale.setScalar((hold.length * worldHeight) / (1.9 * boneScale));
+    if (hold.position) wrap.position.set(...hold.position);
+    if (hold.rotation) wrap.rotation.set(...hold.rotation);
+    wrap.add(item);
+    bone.add(wrap);
+    return () => {
+      bone.remove(wrap);
+    };
+  }, [root, body, hold, gltf, worldHeight]);
+  return null;
+}
+
 function Loaded({
   url,
   at,
@@ -73,6 +106,7 @@ function Loaded({
   animation,
   occasional,
   overlay,
+  hold,
   burst,
   rotationY = 0,
   lift = 0,
@@ -206,6 +240,7 @@ function Loaded({
       >
         <primitive object={fitted.object} position={fitted.offset} />
       </group>
+      {hold ? <HeldProp root={fitted.object} body={body} hold={hold} worldHeight={screenHeight(height, tilt)} /> : null}
     </group>
   );
 }

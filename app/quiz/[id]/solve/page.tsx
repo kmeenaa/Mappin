@@ -10,6 +10,7 @@ import { QuizShell } from "@/components/quiz/QuizShell";
 import { QuizSheet, type SheetItemView } from "@/components/quiz/QuizSheet";
 import { useQuizHeader } from "@/components/quiz/useQuizHeader";
 import { StudentWorld } from "@/components/world/StudentWorld";
+import { preloadPencil, startPencil, stopPencil } from "@/lib/sound/sfx";
 
 const FULL_SOLVE_MS = 10_000;
 const RETRY_SOLVE_MS = 3_000;
@@ -83,6 +84,16 @@ export default function QuizSolvePage({ params }: { params: Promise<{ id: string
   const solving = startedAt !== null && elapsed < totalMs;
   const doneThinking = startedAt !== null && elapsed >= totalMs;
 
+  // 학생이 답을 쓰는 동안 연필 소리를 낸다
+  useEffect(() => {
+    preloadPencil();
+  }, []);
+  useEffect(() => {
+    if (!solving) return;
+    startPencil();
+    return () => stopPencil();
+  }, [solving]);
+
   // 푸는 순서대로 한 문제씩 쓴다. 다시 풀 때는 그 문제만 쓰고 나머지는 이미 써 둔 채로 둔다.
   const items: SheetItemView[] = useMemo(() => {
     if (!quiz) return [];
@@ -124,10 +135,10 @@ export default function QuizSolvePage({ params }: { params: Promise<{ id: string
 
       {/* 오른쪽 아래: 푸는 학생 */}
       <div className="absolute top-[500px] left-[697px] h-[232px] w-[303px] overflow-hidden rounded-[24px] border-2 border-wood-light bg-cream shadow-[0px_10px_20px_0px_#4a332633]">
-        <div aria-hidden className="absolute inset-x-0 top-[150px] h-10 bg-wood-light" />
+        <div aria-hidden className="absolute inset-x-0 top-[150px] bottom-0 bg-wood-light" />
       </div>
       <StudentWorld feet={PANEL_SEAT} scale={PANEL_SCALE} action={doneThinking ? "sit-idle" : "sit-write"} />
-      <p className="absolute top-[670px] left-[708px] w-[272px] rounded-full bg-sky px-4 py-2.5 text-[14px] text-ink">
+      <p className="absolute right-[44px] bottom-[56px] w-[263px] rounded-full bg-sky px-4 py-2.5 text-[14px] text-ink">
         {copy.quiz.solving}
       </p>
     </QuizShell>

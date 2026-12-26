@@ -16,21 +16,30 @@ export type SheetItemView = {
   bubble?: string;
 };
 
-const chipClass: Record<string, string> = {
-  short_answer: "bg-cream",
-  ox: "bg-sky",
-  multiple_choice: "bg-point",
-};
-
-function Circled({ on, children }: { on: boolean; children: ReactNode }) {
-  return on ? (
-    <span className="inline-flex items-center justify-center rounded-full border-2 border-ink px-2.5 py-0.5">{children}</span>
-  ) : (
-    <span className="px-2.5 py-0.5">{children}</span>
+// 학생이 고른 보기. 동그라미 번호(또는 O, X) 위에 연필로 한 체크를 얹는다.
+function Picked({ on, children }: { on: boolean; children: ReactNode }) {
+  return (
+    <span className="relative inline-flex items-center justify-center px-2.5 py-0.5">
+      {children}
+      {on ? (
+        <svg
+          aria-hidden
+          viewBox="0 0 24 20"
+          className="pointer-events-none absolute -top-[13px] left-[3px] h-[20px] w-[24px] overflow-visible"
+          fill="none"
+          stroke="var(--color-coral-dark)"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M2 11 L9 18 L22 2" />
+        </svg>
+      ) : null}
+    </span>
   );
 }
 
-// 학생이 풀어 쓴 답. 객관식과 OX는 고른 것에 연필 동그라미를, 주관식은 짧은 글로 쓴다.
+// 학생이 풀어 쓴 답. 객관식과 OX는 고른 것 위에 체크를, 주관식은 짧은 글로 쓴다.
 function Answer({ view }: { view: SheetItemView }) {
   const { item, state } = view;
   if (state === "blank") return null;
@@ -43,9 +52,9 @@ function Answer({ view }: { view: SheetItemView }) {
     return (
       <div className="flex items-center gap-4 text-[14px] text-ink">
         {Object.entries(item.choices).map(([key, text]) => (
-          <Circled key={key} on={item.aiAnswer === key}>
+          <Picked key={key} on={item.aiAnswer === key}>
             {CIRCLED[Number(key) - 1] ?? key} {text}
-          </Circled>
+          </Picked>
         ))}
         {note}
       </div>
@@ -54,8 +63,8 @@ function Answer({ view }: { view: SheetItemView }) {
   if (item.qtype === "ox") {
     return (
       <div className="flex items-center gap-5 font-display text-[24px] text-ink">
-        <Circled on={item.aiAnswer === "O"}>O</Circled>
-        <Circled on={item.aiAnswer === "X"}>X</Circled>
+        <Picked on={item.aiAnswer === "O"}>O</Picked>
+        <Picked on={item.aiAnswer === "X"}>X</Picked>
         {note}
       </div>
     );
@@ -105,9 +114,6 @@ export function QuizSheet({ title, name, items, children }: QuizSheetProps) {
             <div className="flex h-[52px] items-end gap-3 pb-[6px] pl-[74px] text-[16px] text-ink">
               <span>
                 {index + 1}. {view.item.prompt}
-              </span>
-              <span className={`mb-0.5 rounded-full px-2.5 py-[2px] text-[11px] ${chipClass[view.item.qtype] ?? "bg-cream"}`}>
-                {copy.quiz.qtypeLabel[view.item.qtype]}
               </span>
             </div>
             <div className="flex h-[52px] items-center gap-4 pl-[94px]">

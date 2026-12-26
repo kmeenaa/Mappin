@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
@@ -13,14 +13,21 @@ type MicInputProps = {
   wordHints: string[];
   voiceAllowed: boolean;
   onConfirmed: (utterance: ConfirmedUtterance) => void;
+  /** 아이가 말하거나 글을 쓰는 중이면 true (학생이 듣는 자세를 잡는 데 쓴다) */
+  onComposeChange?: (composing: boolean) => void;
 };
 
 // 마이크로 말하거나 글로 쓴다. 마이크가 없거나 허락하지 않아도 끝까지 진행할 수 있다 (docs/screens.md C3 완료 기준).
-export function MicInput({ wordHints, voiceAllowed, onConfirmed }: MicInputProps) {
+export function MicInput({ wordHints, voiceAllowed, onConfirmed, onComposeChange }: MicInputProps) {
   const [mode, setMode] = useState<"choice" | "text">(isVoiceAvailable(voiceAllowed) ? "choice" : "text");
   const [textValue, setTextValue] = useState("");
   const voice = useVoiceInput({ wordHints, voiceAllowed, onFallbackToText: () => setMode("text") });
   const { canUseVoice } = voice;
+  const composing = voice.state === "listening" || textValue.length > 0;
+  useEffect(() => {
+    onComposeChange?.(composing);
+  }, [composing, onComposeChange]);
+  useEffect(() => () => onComposeChange?.(false), [onComposeChange]);
 
   function confirmVoice() {
     onConfirmed(voice.confirm());
