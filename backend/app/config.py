@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     openai_stt_model: str = "gpt-4o-transcribe"
     stt_timeout_seconds: float = 15
 
+    # AI 학생(쪽지시험 채점의 근거 찾기, 답과 이유 말하기). 키가 없으면 단어 맞추기와 고정 문장으로 대신합니다.
+    anthropic_api_key: str | None = None
+
     @property
     def sqlalchemy_url(self) -> str:
         """SQLAlchemy가 psycopg(3) 드라이버를 쓰도록 주소 앞부분만 바꿉니다."""

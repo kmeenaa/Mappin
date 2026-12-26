@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db, get_engine
 from app.main import app
 from app.models import Lesson
+from app.quiz.llms import get_llms, keyword_llms
 
 
 @pytest.fixture
@@ -41,6 +42,8 @@ def db() -> Iterator[Session]:
 @pytest.fixture
 def client(db: Session) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = lambda: db
+    # .env에 키가 있어도 테스트는 진짜 LLM을 부르지 않습니다 (돈이 들고 결과가 매번 다름)
+    app.dependency_overrides[get_llms] = keyword_llms
     try:
         yield TestClient(app)
     finally:
