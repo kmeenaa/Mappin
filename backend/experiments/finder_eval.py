@@ -53,17 +53,37 @@ class Run:
 
 
 def load_cases(case_set: str, xlsx: str | None) -> tuple[list[Case], LessonContent, dict[str, str]]:
-    """(사례, 콘텐츠, 문항 지문). dev = 개발용 V1~V9, eval = 평가용 초안, xlsx = 시트 7 형식 엑셀."""
+    """(사례, 콘텐츠, 문항 지문). dev = 개발용 V1~V9 + N1~N5, eval = 평가용 초안, xlsx = 시트 7 형식 엑셀."""
     if xlsx is None and case_set == "hard":
-        return _hard_cases()
+        from experiments.data.eval_hard import HARD_CASES
+
+        return _hard_cases(HARD_CASES)
+    if xlsx is None and case_set == "para2":
+        from experiments.data.paraphrase_c2 import PARAPHRASE_C2_CASES
+
+        return _hard_cases(PARAPHRASE_C2_CASES)
+    if xlsx is None and case_set == "para3":
+        from experiments.data.paraphrase_c3_c8 import PARAPHRASE_C3_C8_CASES
+
+        return _hard_cases(PARAPHRASE_C3_C8_CASES)
+    if xlsx is None and case_set == "devsym":
+        from experiments.data.dev_symbol import DEV_SYMBOL_CASES
+
+        return _hard_cases(DEV_SYMBOL_CASES)
     if xlsx is None:
         from tests.judging_data import C1, SHEET7_CASES
 
+        if case_set == "para":
+            from experiments.data.paraphrase_c1 import PARAPHRASE_CASES
+
+            return PARAPHRASE_CASES, C1, {}
         if case_set == "eval":
             from experiments.data.eval_c1 import EVAL_CASES
 
             return EVAL_CASES, C1, {}
-        return SHEET7_CASES, C1, {}
+        from experiments.data.dev_negation import DEV_NEGATION_CASES
+
+        return SHEET7_CASES + DEV_NEGATION_CASES, C1, {}
     from app.content_import.reader import read_workbook
     from app.content_import.validate import validate
 
@@ -106,11 +126,10 @@ def _statements(case: Case, by_id: dict):
     return in_order(statements)
 
 
-def _hard_cases() -> tuple[list[Case], LessonContent, dict[str, str]]:
-    """어려운 평가용 (C2~C6 소재). 문항과 정답 관계는 콘텐츠 엑셀에서 읽습니다."""
+def _hard_cases(cases: list[Case]) -> tuple[list[Case], LessonContent, dict[str, str]]:
+    """C2~C8 소재 사례 (hard, para2, para3, devsym). 문항과 정답 관계는 콘텐츠 엑셀에서 읽습니다."""
     from app.content_import.reader import read_workbook
     from app.content_import.validate import validate
-    from experiments.data.eval_hard import HARD_CASES
     from experiments.sft.content import default_xlsx
 
     result = validate(read_workbook(default_xlsx()))
@@ -120,7 +139,7 @@ def _hard_cases() -> tuple[list[Case], LessonContent, dict[str, str]]:
     for qid, items in content.relations_by_question.items():  # 카드 메모(R52, R55)는 관계가 아님
         content.relations_by_question[qid] = [r for r in items if "메모" not in r.relation]
     prompts = {q["id"]: q.get("prompt") or "" for q in result.bundle.questions}
-    return HARD_CASES, content, prompts
+    return cases, content, prompts
 
 
 def _cost(response: dict, candidate: Candidate) -> float | None:
@@ -217,6 +236,11 @@ def summarize(per_case: list[tuple[Case, JudgementState, list[Run]]]) -> dict:
 async def main_async(args) -> int:
     candidate = CANDIDATES[args.candidate]
     cases, content, prompts = load_cases(args.set, args.xlsx)
+    if args.no_examples:  # finder-v6까지처럼 '선 위의 말 예시'를 보내지 않음 (비교용)
+        from dataclasses import replace
+
+        for qid, items in content.relations_by_question.items():
+            content.relations_by_question[qid] = [replace(r, examples="") for r in items]
     by_id = {c.id: c for c in cases}
     finder = candidate.make(content)
 
@@ -254,7 +278,7 @@ async def main_async(args) -> int:
     )
 
     RESULTS_DIR.mkdir(exist_ok=True)
-    out = RESULTS_DIR / f"{datetime.now():%Y%m%d-%H%M%S}_A_{args.candidate}_{'xlsx' if args.xlsx else args.set}.json"
+    out = RESULTS_DIR / f"{datetime.now():%Y%m%d-%H%M%S}_A_{args.candidate}_{'xlsx' if args.xlsx else args.set}{'_noex' if args.no_examples else ''}.json"
     out.write_text(
         json.dumps(
             {
@@ -290,10 +314,11 @@ async def main_async(args) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="실험 A: 찾는 LLM 후보 비교")
     parser.add_argument("candidate", choices=sorted(CANDIDATES))
-    parser.add_argument("--set", choices=["dev", "eval", "hard"], default="dev",
-                        help="dev = 개발용 V1~V9, eval = 평가용 초안(C1), hard = 어려운 평가용 초안(C2~C6)")
+    parser.add_argument("--set", choices=["dev", "devsym", "eval", "hard", "para", "para2", "para3"], default="dev",
+                        help="dev = 개발용 V1~V9 + N1~N5, eval = 평가용 초안(C1), hard = 어려운 평가용 초안(C2~C6), para = 표현 바꾸기 검사(C1), para2 = 표현 바꾸기 검사(C2), para3 = 표현 바꾸기 검사(C3~C8), devsym = 개발용 짧은 이름 관계(C2~C8)")
     parser.add_argument("--xlsx", help="시트 7 형식 엑셀 (주면 --set 대신 씀)")
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--no-examples", action="store_true", help="'선 위의 말 예시'를 보내지 않음 (예전 입력과 비교용)")
     parser.add_argument("-v", "--verbose", action="store_true", help="틀린 사례의 관계별 판정 보기")
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):

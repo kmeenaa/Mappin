@@ -34,6 +34,7 @@ class RelationInfo:
     word_b: str
     relation: str
     reason: str
+    examples: str = ""  # 시트 3 '선 위의 말 예시' (예: "움직여요, 당겨요"). 짧은 이름 관계의 뜻을 알려 줌
 
     @property
     def reason_needed(self) -> bool:
@@ -41,13 +42,23 @@ class RelationInfo:
         return not re.sub(r"\s+", "", self.reason).startswith(REASON_FREE_MARK)
 
     def as_finder_input(self) -> dict:
-        return {
+        item = {
             "id": self.id,
             "word_a": self.word_a,
             "word_b": self.word_b,
             "relation": self.relation,
             "reason": self.reason,
         }
+        examples = label_examples(self.examples)
+        if examples:
+            item["examples"] = examples
+        return item
+
+
+def label_examples(text: str | None) -> str:
+    """'선 위의 말 예시' 중 찾는 LLM에 줄 말만 남깁니다. "(상자에 넣어도 됨)"처럼 괄호로 된 안내는 뺍니다."""
+    text = (text or "").strip()
+    return "" if not text or text.startswith("(") else text
 
 
 class RelationStatus(StrEnum):
