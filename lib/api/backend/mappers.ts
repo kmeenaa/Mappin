@@ -72,11 +72,12 @@ function toUtterance(e: BackendExplanation): Utterance {
   };
 }
 
-// 백엔드는 수업 단계를 저장하지 않는다. 이 기기에 적어 둔 단계가 없으면(다른 기기에서 이어 하기) 한 일로 짐작한다.
+// 백엔드는 수업 단계를 저장하지 않는다. 이 기기에 적어 둔 단계가 없으면(노트에서 나감, 다른 기기에서 이어 하기) 한 일로 짐작한다.
+// 노트에 쓴 단어도 카드로 저장되므로(placed: false), 칠판에 놓은 카드가 있어야 판서 단계로 본다.
 function guessStep(detail: BackendSessionDetail): LessonStep {
   if (detail.session.status === "done") return "done";
   if (detail.explanations.length > 0) return "explain";
-  if (detail.board && detail.board.data.cards.length > 0) return "board";
+  if (detail.board?.data.cards.some((card) => card.placed !== false)) return "board";
   return "keywords";
 }
 

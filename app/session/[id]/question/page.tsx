@@ -4,7 +4,7 @@ import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
-import type { Line as BoardLine, Session, Utterance } from "@/lib/types";
+import type { LessonStep, Line as BoardLine, Session, Utterance } from "@/lib/types";
 import { boardWords } from "@/lib/rules/boardWords";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
 import { withEun } from "@/lib/rules/korean";
@@ -66,14 +66,15 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
     return session?.board.cards.find((c) => c.id === cardId)?.text ?? "";
   }
 
-  async function goToCheck() {
-    await api.setSessionStep(sessionId, "check");
-    router.push(routeForStep("check", sessionId));
+  // 이 화면에서는 판서를 고치지 않으므로 단계만 바꾼다
+  async function moveToStep(step: LessonStep) {
+    await api.setSessionStep(sessionId, step);
+    router.push(routeForStep(step, sessionId));
   }
 
   async function advance() {
     if (isLast) {
-      await goToCheck();
+      await moveToStep("check");
     } else {
       setCurrentIndex((i) => i + 1);
       setDialogueMessages([]);
@@ -99,7 +100,7 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
   }
 
   if (unlabeledLinks.length === 0 || !link) {
-    void goToCheck();
+    void moveToStep("check");
     return null;
   }
 
@@ -116,6 +117,7 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
       currentStep="question"
       saveStatus="saved"
       onExit={() => router.push("/home")}
+      onStepBack={moveToStep}
     >
       {/* 왼쪽: 칠판. 질문한 선을 노란 점선으로 강조하고, 보기만 한다 */}
       <ReadOnlyBoardFrame board={session.board} highlightLineId={link.id}>

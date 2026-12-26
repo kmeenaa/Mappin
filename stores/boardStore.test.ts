@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
 import { useBoardStore } from "@/stores/boardStore";
 import type { Session } from "@/lib/types";
 
@@ -204,5 +205,16 @@ describe("useBoardStore", () => {
       useBoardStore.getState().hydrate(makeSession());
       expect(useBoardStore.getState().unplacedCards).toHaveLength(1);
     });
+  });
+
+  it("판서를 저장하지 못하면 단계를 바꾸지 않는다", async () => {
+    useBoardStore.getState().hydrate({ ...makeSession(), step: "board" });
+    const save = vi.spyOn(api, "saveBoard").mockRejectedValue(new Error("연결 실패"));
+    const setStep = vi.spyOn(api, "setSessionStep");
+    expect(await useBoardStore.getState().goToStep("keywords")).toBe(false);
+    expect(useBoardStore.getState()).toMatchObject({ step: "board", saveStatus: "error" });
+    expect(setStep).not.toHaveBeenCalled();
+    save.mockRestore();
+    setStep.mockRestore();
   });
 });

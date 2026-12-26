@@ -8,11 +8,15 @@ import { Stage } from "@/components/ui/Stage";
 import { StageBackdrop } from "@/components/ui/StageBackdrop";
 
 const LESSON_STEPS: LessonStep[] = ["keywords", "board", "explain", "question", "check", "done"];
+// 확인 문제부터는 수업이 끝난 것으로 저장되므로 앞 단계로 되돌아가지 않는다.
+const LAST_STEP_WITH_BACK = LESSON_STEPS.indexOf("question");
 
 type SessionShellProps = {
   currentStep: LessonStep;
   saveStatus: SaveStatus;
   onExit: () => void;
+  /** 진행 단계에서 이미 지나온 단계를 눌렀을 때. 넘기지 않으면 누를 수 없다 */
+  onStepBack?: (step: LessonStep) => void;
   // 시안에서 버튼이 화면 안(노트 등)에 들어 있으면 넘기지 않고 화면이 직접 그린다.
   mainAction?: { label: string; onClick: () => void; disabled?: boolean; reason?: string };
   guideSlot?: ReactNode;
@@ -28,6 +32,7 @@ export function SessionShell({
   currentStep,
   saveStatus,
   onExit,
+  onStepBack,
   mainAction,
   guideSlot,
   layout = "fluid",
@@ -61,7 +66,18 @@ export function SessionShell({
               index === currentIndex ? "bg-leaf-dark px-2.5 text-paper" : "text-ink-soft"
             }`}
           >
-            {copy.sessionShell.stepLabels[step]}
+            {onStepBack && index < currentIndex && currentIndex <= LAST_STEP_WITH_BACK ? (
+              <button
+                type="button"
+                onClick={() => onStepBack(step)}
+                aria-label={copy.sessionShell.stepBack(copy.sessionShell.stepLabels[step])}
+                className="-mx-1 -my-2.5 rounded-full px-1 py-2.5 text-wood-dark underline decoration-wood-light decoration-2 underline-offset-4 transition hover:text-ink"
+              >
+                {copy.sessionShell.stepLabels[step]}
+              </button>
+            ) : (
+              copy.sessionShell.stepLabels[step]
+            )}
           </li>
         ))}
       </ol>

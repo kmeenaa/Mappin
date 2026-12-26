@@ -7,6 +7,7 @@ import { copy } from "@/content/copy";
 import type { LessonPublic } from "@/lib/types";
 import { useBoardStore } from "@/stores/boardStore";
 import { SessionShell } from "@/components/session/SessionShell";
+import { useMoveToStep } from "@/components/session/useMoveToStep";
 import { Guide } from "@/components/session/Guide";
 import { NoteBook, NOTE_CARD_CLASS } from "@/components/session/NoteBook";
 import { CardInput } from "@/components/board/CardInput";
@@ -36,7 +37,7 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
   const addCard = useBoardStore((state) => state.addCard);
   const updateCardText = useBoardStore((state) => state.updateCardText);
   const deleteCard = useBoardStore((state) => state.deleteCard);
-  const goToStep = useBoardStore((state) => state.goToStep);
+  const moveToStep = useMoveToStep(sessionId);
   const coverage = useBoardStore((state) => state.coverage);
   const retrySave = useBoardStore((state) => state.retrySave);
 
@@ -79,11 +80,6 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
       return;
     }
     addCard(text);
-  }
-
-  async function proceedToBoard() {
-    await goToStep("board");
-    router.push(routeForStep("board", sessionId));
   }
 
   return (
@@ -158,7 +154,7 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
                 {copy.keywords.needMoreWords}
               </span>
             ) : null}
-            <Button onClick={proceedToBoard} disabled={!canProceed} className="h-[55px] shrink-0">
+            <Button onClick={() => moveToStep("board")} disabled={!canProceed} className="h-[55px] shrink-0">
               {copy.keywords.next}
             </Button>
           </>

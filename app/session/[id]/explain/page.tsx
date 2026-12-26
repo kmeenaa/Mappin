@@ -8,6 +8,7 @@ import type { Utterance } from "@/lib/types";
 import { useBoardStore } from "@/stores/boardStore";
 import { boardWords } from "@/lib/rules/boardWords";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
+import { useMoveToStep } from "@/components/session/useMoveToStep";
 import { SessionShell } from "@/components/session/SessionShell";
 import { ReadOnlyBoardFrame } from "@/components/board/ReadOnlyBoardFrame";
 import type { ConfirmedUtterance } from "@/components/session/MicInput";
@@ -35,7 +36,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
   const board = useBoardStore((state) => state.board);
   const step = useBoardStore((state) => state.step);
   const saveStatus = useBoardStore((state) => state.saveStatus);
-  const goToStep = useBoardStore((state) => state.goToStep);
+  const moveToStep = useMoveToStep(sessionId);
 
   useEffect(() => {
     let cancelled = false;
@@ -100,9 +101,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
 
   async function goNext() {
     const hasUnlabeledLink = board.lines.some((line) => !line.label || line.label.trim() === "");
-    const nextStep = hasUnlabeledLink ? "question" : "check";
-    await goToStep(nextStep);
-    router.push(routeForStep(nextStep, sessionId));
+    await moveToStep(hasUnlabeledLink ? "question" : "check");
   }
 
   // 말하지 않고 넘어가려 하면 한 번 물어본다. 넘어가도 된다.
@@ -130,6 +129,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
       currentStep={step}
       saveStatus={saveStatus}
       onExit={() => router.push("/home")}
+      onStepBack={moveToStep}
     >
       {/* 왼쪽: 고칠 수 없는 칠판 (시안 C3) */}
       <ReadOnlyBoardFrame board={board}>
@@ -138,7 +138,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
           type="button"
           aria-label={copy.explain.editBoard}
           title={copy.explain.editBoard}
-          onClick={() => router.push(routeForStep("board", sessionId))}
+          onClick={() => moveToStep("board")}
           className="absolute top-[96px] right-[412px] flex h-11 w-11 items-center justify-center rounded-full border-2 border-wood-dark bg-paper text-wood-dark transition hover:brightness-95"
         >
           <Icon name="pencil" />

@@ -617,6 +617,7 @@ export const copy = {
       saved: "저장됨",
       error: "저장 안 됨",
     },
+    stepBack: (label: string) => `${label} 단계로 돌아가기`,
     stepLabels: {
       keywords: "노트",
       board: "판서",

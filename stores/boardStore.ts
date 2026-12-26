@@ -57,7 +57,8 @@ type BoardStoreState = {
   undo: () => void;
   redo: () => void;
   pressGuide: () => string;
-  goToStep: (step: LessonStep) => Promise<void>;
+  /** 판서를 저장하고 단계를 바꾼다. 저장하지 못했으면 고친 판서가 사라지지 않게 그대로 있고 false를 준다 */
+  goToStep: (step: LessonStep) => Promise<boolean>;
   /** 저장이 실패했을 때 다시 보낸다 */
   retrySave: () => Promise<void>;
 };
@@ -366,10 +367,12 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     async goToStep(step) {
       const { sessionId } = get();
-      if (!sessionId) return;
+      if (!sessionId) return false;
       await saveNow(sessionId, payload, set);
+      if (get().saveStatus === "error") return false;
       await api.setSessionStep(sessionId, step);
       set({ step });
+      return true;
     },
 
     async retrySave() {
