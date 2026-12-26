@@ -33,7 +33,6 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
 
   const hydrate = useBoardStore((state) => state.hydrate);
   const board = useBoardStore((state) => state.board);
-  const step = useBoardStore((state) => state.step);
   const saveStatus = useBoardStore((state) => state.saveStatus);
   const goToStep = useBoardStore((state) => state.goToStep);
 
@@ -127,7 +126,8 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
   return (
     <SessionShell
       layout="stage"
-      currentStep={step}
+      currentStep="explain"
+      sessionId={sessionId}
       saveStatus={saveStatus}
       onExit={() => router.push("/home")}
     >

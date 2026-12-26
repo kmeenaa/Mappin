@@ -160,6 +160,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     <SessionShell
       layout="stage"
       currentStep="check"
+      sessionId={sessionId}
       saveStatus={finishState === "idle" ? "saved" : finishState}
       onExit={() => router.push("/home")}
     >

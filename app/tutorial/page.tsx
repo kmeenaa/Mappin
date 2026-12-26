@@ -289,7 +289,7 @@ export default function TutorialPage() {
     };
   }, [router]);
 
-  // 끝까지 봤거나 건너뛰면 본 것으로 저장하고 홈으로 간다. 오늘 할 일 카드는 다음 상황으로 바뀐다.
+  // 끝까지 본 경우에만 본 것으로 저장하고 다음으로 간다. 오늘 할 일 카드는 다음 상황으로 바뀐다.
   async function finish(destination: "home" | "firstLesson" = "home") {
     if (!childId) return;
     const child = (await api.getChildren()).find((c) => c.id === childId);
@@ -332,7 +332,8 @@ export default function TutorialPage() {
         tag={step === 8 ? copy.tutorial.owlTagExample : undefined}
         inputDemo={step === 8}
         nextLabel={step === LAST_STEP ? copy.tutorial.startFirst : undefined}
-        onSkip={() => void finish()}
+        // 건너뛰면 본 것으로 치지 않는다. 저장하지 않고 홈으로만 가서, 오늘 할 일에 튜토리얼이 그대로 남는다.
+        onSkip={() => router.replace("/home")}
         onReplay={() => {
           // 마지막 장면은 다시 볼 움직임이 없어서, 처음부터 다시 보여 준다.
           if (step >= LAST_STEP) setStep(0);

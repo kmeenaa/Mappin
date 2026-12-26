@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeForStep } from "@/lib/rules/sessionRoutes";
+import { isEarlierStep, routeForStep } from "@/lib/rules/sessionRoutes";
 
 describe("routeForStep", () => {
   it("maps each step to its screen", () => {
@@ -11,5 +11,13 @@ describe("routeForStep", () => {
 
   it("sends question (C4) to its own screen", () => {
     expect(routeForStep("question", "s1")).toBe("/session/s1/question");
+  });
+});
+
+describe("isEarlierStep", () => {
+  it("앞 단계인지 비교한다", () => {
+    expect(isEarlierStep("keywords", "board")).toBe(true);
+    expect(isEarlierStep("question", "board")).toBe(false);
+    expect(isEarlierStep("board", "board")).toBe(false);
   });
 });

@@ -435,7 +435,7 @@ export default function HomePage() {
           <span className="text-[13px] text-ink-soft">{dueDateText(today)}</span>
         </div>
         {tasks.map((task, i) => (
-          <div key={i} className="flex items-center justify-between gap-2 rounded-[14px] bg-cream p-2.5">
+          <div key={i} className="flex items-start justify-between gap-2 rounded-[14px] bg-cream p-2.5">
             <div className="flex min-w-0 flex-col items-start gap-1">
               {copy.homeB0.taskChip[task.kind] ? (
                 <span className="rounded-full border-2 border-wood-light bg-paper px-3 py-0.5 text-xs text-wood-dark">

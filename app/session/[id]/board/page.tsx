@@ -56,7 +56,6 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const hydrate = useBoardStore((state) => state.hydrate);
   const board = useBoardStore((state) => state.board);
   const unplacedCards = useBoardStore((state) => state.unplacedCards);
-  const step = useBoardStore((state) => state.step);
   const saveStatus = useBoardStore((state) => state.saveStatus);
   const mode = useBoardStore((state) => state.mode);
   const groupSelection = useBoardStore((state) => state.groupSelection);
@@ -147,7 +146,8 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   return (
     <SessionShell
       layout="stage"
-      currentStep={step}
+      currentStep="board"
+      sessionId={sessionId}
       saveStatus={saveStatus}
       onExit={handleLeave}
       guideSlot={

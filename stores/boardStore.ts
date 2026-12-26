@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import { boxesAfterCardDrop } from "@/lib/rules/boxGeometry";
 import { getBoardHelpLine, getBoardHelpState } from "@/lib/rules/boardHelp";
+import { isEarlierStep } from "@/lib/rules/sessionRoutes";
 import type { Board, BoardCoverage, Card, LessonStep, LineDirection, Session } from "@/lib/types";
 
 export type BoardMode = "move" | "group" | "link" | "erase";
@@ -368,6 +369,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       const { sessionId } = get();
       if (!sessionId) return;
       await saveNow(sessionId, payload, set);
+      // 돌아가서 다시 앞으로 갈 때 가장 멀리 간 단계를 뒤로 내리지 않는다.
+      if (isEarlierStep(step, get().step) || step === get().step) return;
       await api.setSessionStep(sessionId, step);
       set({ step });
     },

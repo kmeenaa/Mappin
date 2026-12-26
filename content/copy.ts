@@ -232,7 +232,7 @@ export const copy = {
     time: "하늘 시각",
     timeNow: "지금 시각",
     timeValue: (h: number) => `${Math.floor(h)}시${h % 1 ? " 30분" : ""}`,
-    timeNote: "홈과 숲에 바로 반영돼요",
+    timeNote: "홈에 바로 반영돼요. 단원지도는 늘 낮이에요",
     letter: "편지 받기",
     letterNote: "다음 편지가 게시판에 붙어요",
     reset: "처음부터 다시 시작",
@@ -610,6 +610,7 @@ export const copy = {
 
   sessionShell: {
     exit: "나가기",
+    goBackTo: (label: string) => `${label} 단계로 돌아가기`,
     exitSavedNotice: "여기까지 저장했어요",
     saveStatus: {
       saving: "저장 중",

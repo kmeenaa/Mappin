@@ -24,7 +24,7 @@ import {
   type ForestSpot,
 } from "@/components/forest/forestLayout";
 import { WarmLight } from "@/components/home/WarmLight";
-import { useSkyLook } from "@/components/home/useSkyLook";
+import { skyLook } from "@/lib/rules/timeOfDay";
 import { ForestWorld } from "@/components/world/ForestWorld";
 import type { WorldStatus } from "@/components/world/WorldCanvas";
 
@@ -40,9 +40,12 @@ function noopStatus() {}
 
 const TAP_W = 180; // 누르는 자리 너비
 
+// 단원지도는 시간에 상관없이 늘 낮 조명이다(개발자 모드의 하늘 시각도 따르지 않는다).
+const DAY_LOOK = skyLook(12);
+
 export default function ForestPage() {
   useBgm();
-  const sky = useSkyLook();
+  const sky = DAY_LOOK;
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
   // 열린 단원 띠. 위에 붙는 동안 한 줄 띠로 줄이려고 DOM에 직접 표시한다(스크롤마다 화면을 다시 그리지 않는다)

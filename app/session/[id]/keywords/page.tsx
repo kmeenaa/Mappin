@@ -31,7 +31,6 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
   const hydrate = useBoardStore((state) => state.hydrate);
   const board = useBoardStore((state) => state.board);
   const unplacedCards = useBoardStore((state) => state.unplacedCards);
-  const step = useBoardStore((state) => state.step);
   const saveStatus = useBoardStore((state) => state.saveStatus);
   const addCard = useBoardStore((state) => state.addCard);
   const updateCardText = useBoardStore((state) => state.updateCardText);
@@ -48,7 +47,9 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
       hydrate(session);
       setLesson(lessons.find((l) => l.id === session.lessonId) ?? null);
       setReady(true);
-      if (session.step !== "keywords") {
+      // 단계 알약으로 돌아온 경우(?back=1)에는 진행 중인 화면으로 다시 보내지 않는다.
+      const cameBack = new URLSearchParams(window.location.search).get("back") === "1";
+      if (session.step !== "keywords" && !cameBack) {
         router.replace(routeForStep(session.step, sessionId));
       }
     })();
@@ -90,7 +91,8 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
     <SessionShell
       layout="stage"
       guideClassName="bottom-4 left-4"
-      currentStep={step}
+      currentStep="keywords"
+      sessionId={sessionId}
       saveStatus={saveStatus}
       onExit={() => router.push("/home")}
       guideSlot={

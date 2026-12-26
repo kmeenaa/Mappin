@@ -114,6 +114,7 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
     <SessionShell
       layout="stage"
       currentStep="question"
+      sessionId={sessionId}
       saveStatus="saved"
       onExit={() => router.push("/home")}
     >

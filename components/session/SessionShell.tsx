@@ -1,4 +1,7 @@
+"use client";
+
 import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import type { LessonStep } from "@/lib/types";
 import type { SaveStatus } from "@/stores/boardStore";
 import { copy } from "@/content/copy";
@@ -6,11 +9,12 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Stage } from "@/components/ui/Stage";
 import { StageBackdrop } from "@/components/ui/StageBackdrop";
-
-const LESSON_STEPS: LessonStep[] = ["keywords", "board", "explain", "question", "check", "done"];
+import { LESSON_STEPS, routeForStep } from "@/lib/rules/sessionRoutes";
 
 type SessionShellProps = {
   currentStep: LessonStep;
+  /** 주면 이미 마친 단계 알약을 눌러 그 단계로 돌아갈 수 있다 */
+  sessionId?: string;
   saveStatus: SaveStatus;
   onExit: () => void;
   // 시안에서 버튼이 화면 안(노트 등)에 들어 있으면 넘기지 않고 화면이 직접 그린다.
@@ -26,6 +30,7 @@ type SessionShellProps = {
 
 export function SessionShell({
   currentStep,
+  sessionId,
   saveStatus,
   onExit,
   mainAction,
@@ -35,6 +40,7 @@ export function SessionShell({
   guideClassName = "bottom-8 left-8",
   children,
 }: SessionShellProps) {
+  const router = useRouter();
   const currentIndex = LESSON_STEPS.indexOf(currentStep);
 
   // 시안(C1~C6): 나가기 알약은 왼쪽 위, 진행 단계 알약은 오른쪽 위(위쪽과 같은 거리). 저장 상태 글자는 없다.
@@ -53,17 +59,35 @@ export function SessionShell({
         className={`absolute top-4 z-30 flex items-center gap-1.5 rounded-full border-2 border-wood-light bg-paper px-3.5 py-2 shadow-[0_4px_10px_rgba(74,51,38,0.15)] ${progressClassName}`}
         aria-label="수업 진행 단계"
       >
-        {LESSON_STEPS.map((step, index) => (
-          <li
-            key={step}
-            aria-current={step === currentStep ? "step" : undefined}
-            className={`rounded-full px-1 py-0.5 font-display text-[13px] whitespace-nowrap ${
-              index === currentIndex ? "bg-leaf-dark px-2.5 text-paper" : "text-ink-soft"
-            }`}
-          >
-            {copy.sessionShell.stepLabels[step]}
-          </li>
-        ))}
+        {LESSON_STEPS.map((step, index) => {
+          const label = copy.sessionShell.stepLabels[step];
+          const base = "rounded-full px-1 py-0.5 font-display text-[13px] whitespace-nowrap";
+          // 이미 마친 단계는 눌러서 돌아갈 수 있다. 노트는 "지금 단계가 아니어도 열어 보기"라는 표시를 붙인다.
+          if (sessionId && index < currentIndex) {
+            const target = routeForStep(step, sessionId) + (step === "keywords" ? "?back=1" : "");
+            return (
+              <li key={step}>
+                <button
+                  type="button"
+                  aria-label={copy.sessionShell.goBackTo(label)}
+                  onClick={() => router.push(target)}
+                  className={`${base} text-ink-soft underline-offset-2 transition hover:bg-cream hover:text-ink hover:underline`}
+                >
+                  {label}
+                </button>
+              </li>
+            );
+          }
+          return (
+            <li
+              key={step}
+              aria-current={step === currentStep ? "step" : undefined}
+              className={`${base} ${index === currentIndex ? "bg-leaf-dark px-2.5 text-paper" : "text-ink-soft"}`}
+            >
+              {label}
+            </li>
+          );
+        })}
       </ol>
 
       {/* 저장이 안 됐을 때만 알린다. 평소에는 보이지 않는다. */}
