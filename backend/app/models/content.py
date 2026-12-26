@@ -5,6 +5,7 @@ ID는 시트의 ID(C1, R1, Q1, M1)를 그대로 씁니다. docs/ERD.md 참고.
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     ForeignKey,
     Identity,
     Integer,
@@ -94,6 +95,8 @@ class Question(Base):
     hint_keyword: Mapped[str | None] = mapped_column(Text)  # 힌트가 짚을 단어 (표준 단어)
     # 힌트 2단계: 개념을 다시 설명해 주는 글. 1단계(hint_template, 판서 다시 보기)를 본 뒤에 열립니다.
     concept_explanation: Mapped[str | None] = mapped_column(Text)
+    # 이유까지 말해야 맞음인지. False면 관계만 말해도 맞음 (시트에 칸이 없거나 비어 있으면 True)
+    reason_needed: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
 class QuestionRelation(Base):

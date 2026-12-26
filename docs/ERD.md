@@ -90,6 +90,7 @@ erDiagram
         text hint_template "힌트 문장 ({단어} 포함 가능)"
         text hint_keyword "힌트가 짚을 단어"
         text concept_explanation "힌트 문장 2 = 개념 설명 (힌트 2단계)"
+        boolean reason_needed "이유 필요: false면 관계만 말해도 맞음"
     }
     question_relation {
         text question_id PK, FK

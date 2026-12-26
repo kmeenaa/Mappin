@@ -9,7 +9,7 @@
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -103,9 +103,11 @@ class LessonContent:
                                 r.get("line_label_example") or "")
             for r in bundle.relations
         }
+        no_reason = {q["id"] for q in bundle.questions if not q["reason_needed"]}
         by_question: dict[str, list[RelationInfo]] = {}
         for link in bundle.question_relations:
-            by_question.setdefault(link["question_id"], []).append(relations[link["relation_id"]])
+            relation = replace(relations[link["relation_id"]], reason_optional=link["question_id"] in no_reason)
+            by_question.setdefault(link["question_id"], []).append(relation)
         for items in by_question.values():
             items.sort(key=lambda r: r.id)
         return cls(
