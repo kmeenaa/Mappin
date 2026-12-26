@@ -66,7 +66,7 @@ def keyword_terms(db: Session, lesson_id: str) -> dict[str, list[str]]:
 
 
 def default_finder(db: Session, lesson_id: str) -> Finder:
-    """지금 쓸 찾는 LLM. ML의 find_evidence가 준비되면 여기서 바꿔 끼웁니다."""
+    """LLM 없이 쓰는 가짜 찾는 LLM(단어 맞추기). 진짜 LLM은 app/quiz/llms.py에서 고릅니다."""
     pairs = db.execute(
         select(Relation.word_a, Relation.word_b).where(Relation.lesson_id == lesson_id)
     ).all()

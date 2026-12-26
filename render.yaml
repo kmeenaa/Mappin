@@ -22,3 +22,5 @@ services:
         value: http://localhost:3000,http://localhost:5173
       - key: OPENAI_API_KEY
         sync: false            # entered by hand in the Render dashboard (speech-to-text)
+      - key: ANTHROPIC_API_KEY
+        sync: false            # entered by hand in the Render dashboard (AI student)
