@@ -235,6 +235,7 @@ export const copy = {
     studentNameRejected: "이 이름은 쓸 수 없어요. 나쁜 말이나 전화번호가 없는 이름으로 지어 주세요.",
     saveFailed: "저장하지 못했어요. 다시 눌러 주세요",
     soundLabel: "소리",
+    toParent: "보호자 화면으로",
   },
 
   login: {
@@ -303,6 +304,7 @@ export const copy = {
   parent: {
     title: "보호자 화면",
     back: "프로필 선택",
+    toChild: "아이 계정으로",
     pending: (count: number) => `허락을 기다리는 일 ${count}`,
     pendingEmpty: "기다리는 신청이 없어요",
     children: {

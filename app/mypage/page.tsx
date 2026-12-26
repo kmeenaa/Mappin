@@ -18,6 +18,7 @@ import { StageBackdrop } from "@/components/ui/StageBackdrop";
 import { BackPill } from "@/components/ui/BackPill";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { Sheet } from "@/components/ui/Sheet";
 import { loadSoundSetting, useSoundStore } from "@/stores/soundStore";
 import { playSfx } from "@/lib/sound/sfx";
 
@@ -26,6 +27,10 @@ import { playSfx } from "@/lib/sound/sfx";
 export default function MyPage() {
   const router = useRouter();
   const [child, setChild] = useState<Child | null>(null);
+  // 보호자 화면으로 가기 전 보호자 비밀번호를 확인한다
+  const [parentGate, setParentGate] = useState(false);
+  const [gatePassword, setGatePassword] = useState("");
+  const [gateError, setGateError] = useState(false);
   const [nickname, setNickname] = useState("");
   const [studentName, setStudentName] = useState("");
   const [failed, setFailed] = useState(false);
@@ -79,6 +84,21 @@ export default function MyPage() {
       setFailed(true);
     }
     setSaving(false);
+  }
+
+  function closeGate() {
+    setParentGate(false);
+    setGatePassword("");
+    setGateError(false);
+  }
+
+  async function handleParentGate() {
+    const ok = await api.verifyGuardianPassword(gatePassword);
+    if (!ok) {
+      setGateError(true);
+      return;
+    }
+    router.push("/parent");
   }
 
   if (!child) return null;
@@ -184,7 +204,6 @@ export default function MyPage() {
           </button>
         </div>
 
-        <div className="h-0.5 w-full bg-wood-light" />
         <div className="flex w-full items-center justify-between gap-2.5">
           <div className="flex gap-2.5">
             <Button variant="secondary" onClick={() => router.push("/boards")}>
@@ -200,7 +219,28 @@ export default function MyPage() {
             {copy.mypage.save}
           </Button>
         </div>
+        <button
+          type="button"
+          onClick={() => setParentGate(true)}
+          className="flex items-center gap-1.5 text-[14px] text-ink-soft hover:underline"
+        >
+          <Icon name="lock" />
+          {copy.mypage.toParent}
+        </button>
       </main>
+
+      <Sheet title={copy.profiles.passwordCheckTitle} open={parentGate} onClose={closeGate}>
+        <div className="flex flex-col gap-3">
+          <Input
+            label={copy.login.password}
+            type="password"
+            value={gatePassword}
+            onChange={(e) => setGatePassword(e.target.value)}
+            error={gateError ? copy.profiles.passwordCheckFailed : undefined}
+          />
+          <Button onClick={() => void handleParentGate()}>{copy.profiles.passwordCheckSubmit}</Button>
+        </div>
+      </Sheet>
     </Stage>
   );
 }

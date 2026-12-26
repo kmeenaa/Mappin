@@ -94,8 +94,6 @@ body {
   }
 }
 
-@keyframes cloud-drift { from { transform: translateX(0); } to { transform: translateX(1600px); } }
-.cloud-drift { animation: cloud-drift 90s linear infinite; }
 @keyframes pin-shake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-8px); }
@@ -156,7 +154,7 @@ body {
 .home-hint { animation: home-hint-float 2.4s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-hint, .cloud-drift { animation: none !important; }
+  .home-hint { animation: none !important; }
   .opening-fade, .opening-drop, .opening-streak, .opening-bob, .opening-twinkle, .opening-door, .opening-pop, .opening-sway, .opening-letter { animation: none !important; }
   .tutorial-motion, .student-door-left, .student-door-right { animation: none !important; }
 }

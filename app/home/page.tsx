@@ -1,6 +1,5 @@
 "use client";
 
-import { SkyClouds } from "@/components/home/SkyClouds";
 import { WarmLight } from "@/components/home/WarmLight";
 import { useSkyLook } from "@/components/home/useSkyLook";
 import { rgba } from "@/lib/rules/timeOfDay";
@@ -298,7 +297,6 @@ export default function HomePage() {
           />
           <div className="absolute inset-x-0 bg-[#a9d483]" style={{ top: 1000, height: 2480 }} />
         </div>
-        <SkyClouds />
         <Image src="/images/village/road.svg" alt="" width={1024} height={920} className="absolute" style={{ left: 0, top: 0 }} />
       </div>
 
