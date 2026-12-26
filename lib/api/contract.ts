@@ -77,6 +77,7 @@ export const cardSchema = z.object({
   memo: z.string().nullable(),
   x: z.number(),
   y: z.number(),
+  placed: z.boolean().optional(),
 });
 
 export const boxSchema = z.object({

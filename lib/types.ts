@@ -63,6 +63,8 @@ export type Card = {
   memo: string | null;
   x: number;
   y: number;
+  /** 칠판에 놓았는지. 노트와 서랍의 카드는 false. 없으면 놓은 카드로 본다 */
+  placed?: boolean;
 };
 export type Box = {
   id: string;

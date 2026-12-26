@@ -243,6 +243,11 @@ def test_board_texts():
     ]
 
 
+def test_cards_not_on_the_board_teach_nothing():
+    cards = [{**c, "placed": False} if c["text"] == "벼" else c for c in BOARD["cards"]]
+    assert board_texts({**BOARD, "cards": cards}) == ["생산자 -> 메뚜기"]
+
+
 def test_two_way_line_is_told_apart():
     both = {**BOARD, "lines": [{**line, "direction": "both"} for line in BOARD["lines"]]}
     assert board_texts(both)[:2] == ["벼 <-먹혀요-> 메뚜기", "생산자 <-> 메뚜기"]

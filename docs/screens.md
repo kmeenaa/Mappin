@@ -1112,10 +1112,11 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. 필드 이름
 **백엔드와 협의할 API** (주소는 제안)
 
 - 튜토리얼 완료 `POST /students/{id}/practice` (이름은 그대로 두고 "튜토리얼을 마치거나 건너뜀"으로 씀), 튜토리얼 예시 수업 `GET /tutorial`(내용은 `content/lessons/tutorial.json`), 숲 `GET /students/{id}/forest?semester=&subject=` → `Forest` (예전 `GET /units/{id}/map`을 대신함), 홈 마을 `GET /students/{id}/village` → `Village`
-- **수업 준비 바 (민아님 확인 필요):** 지금 `coverage`는 판서에 놓은 카드만 세는지 확인. 노트와 서랍의 카드(`placed: false`)도 세야 함. 바뀐 규칙은 `needed = floor(total × 0.9)`, `passed = filled >= needed`로 같고, 세는 대상만 넓어짐. 판서가 없는 C1에서도 같은 `PUT`을 받아야 함. 409 문구에서 개수(N개)를 빼야 함(아래 오류 표)
+- **수업 준비 바 (백엔드 확정, 화면 연결 필요):** 카드에 `placed`(칠판에 놓았으면 `true`, 노트와 서랍이면 `false`, 안 보내면 `true`)를 넣어 모든 카드를 `PUT /sessions/{id}/board`로 보냄. 판서가 없는 C1에서도 같은 `PUT`을 씀. 서버는 `placed`와 상관없이 카드, 상자 이름, 선 위의 말, 메모를 세고, 저장한 `placed`를 `GET /sessions/{id}`로 돌려줌. 낱말 단위로 세며 띄어쓰기와 조사는 무시함("뼈는"은 "뼈", "뼈대"는 "뼈"가 아님). 긴 핵심 단어 안의 짧은 단어는 따로 세지 않음. `needed = floor(total × 0.9)`, `passed = filled >= needed`. 놓지 않은 카드의 메모와 선은 AI 학생에게 전하지 않음. `lib/api`는 `Card.placed`를 그대로 보내고 받음. 남은 일은 `boardStore`가 `unplacedCards`를 `placed: false`로 함께 저장하고, 불러올 때 다시 나누는 것
 - 학생 고르기 (A10) `POST /students/{id}/pet` (`{animal, name}`) → 학생. 백엔드의 `students`는 아이 계정이므로 가르칠 학생은 `pet`으로 부름(이름은 제안). 이미 정했으면 409. 이름 바꾸기 `PATCH /students/{id}/pet` (`{name}`)
 - 화단 (B0, B2) `GET /students/{id}/garden` → `Garden`. 물 주기 `POST /students/{id}/garden/water` → 바뀐 `Garden` (하루 한 번, 두 번째는 그대로 돌려줌). 온 날은 `GET /students/{id}/home`을 부를 때 서버가 기록
 - 편지 (B5) `GET /students/{id}/letters` → `Letter[]`, 읽음 `POST /letters/{id}/read`. 편지 조건은 서버가 확인함 (PRD 3-15)
+- **지금 실제 서버에 연결했을 때:** 위의 숲, 홈 마을, 화단, 편지 주소는 아직 서버에 없음. 나무 단계, 마을 단계, 편지 조건은 `lib/api/http.ts`가 `GET /students/{id}/home`과 `/quizzes`로 받은 서버 기록으로 계산하고, 물 준 날, 편지 읽은 시각, 학생 동물과 이름은 이 기기에만 저장함
 - 아이 비밀번호와 기기 연결 (A6-1, A7-1, A7-2, E1). 주소는 제안이고 가짜 API가 먼저 구현함
   - 비밀번호 정하기 `PUT /children/{id}/pin` (숫자 4자리), 확인 `POST /children/{id}/pin/verify` → `{ok}`
   - 연결 코드 만들기 `POST /children/{id}/connect-code` → `{code, expires_at}` (6자리, 10분, 한 번만)
@@ -1132,7 +1133,7 @@ React Flow의 nodes/edges를 이 형식으로 변환하여 보냄. 필드 이름
 
 | API | 코드 | 언제 | detail 예 |
 | --- | --- | --- | --- |
-| `POST /sessions/{id}/explanations` | 409 | 핵심 단어를 90% 못 채움 | 교과서에서 중요한 낱말을 N개 더 찾아 카드로 써 볼까? |
+| `POST /sessions/{id}/explanations` | 409 | 핵심 단어를 90% 못 채움 | 교과서를 다시 살펴보고 낱말을 더 써 볼까요? |
 | `POST /sessions/{id}/explanations` | 409 | 이미 끝난 수업 | 이미 끝난 수업입니다. |
 | `POST /lessons/{id}/stt` | 413, 415, 422, 503 | 녹음이 너무 김, 받을 수 없는 형식, 비었거나 안 들림, 음성 인식 실패 | 잘 안 들렸어요. 다시 말해 줄래? |
 | `POST /quiz-items/{id}/hints` | 409 | 맞힌 문항 | 힌트는 AI 학생이 맞히지 못한 문항을 다시 설명할 때 볼 수 있어요. |
@@ -1314,7 +1315,7 @@ docs/screens.md의 1, 3, 8장과 C2를 읽고 C2 화면만 구현해줘.
 | 보낸 뒤 말 고치기(`PUT`)와 말의 `line_id` | 백엔드 API는 있으나 프론트는 아직 연결하지 않음. 수업 설명(C3)에만 연필을 두는 안 | 백엔드 확인 후 |
 | 되묻기에서 판서 보기 허용 | 설명을 마치기 전에는 덮어 둠 | 구현 순서 4 전 |
 | 확인 문제(기본 문제) API | 백엔드 확정: 쪽지시험과 같은 Quiz API, `kind: "basic"` | 완료 |
-| 수업 준비 바의 계산 | 필요한 개수는 90% 내림, 등불 선은 바의 80%. `coverage`가 노트와 서랍의 카드도 세도록 백엔드 변경 필요 | 구현 순서 2 전 |
+| 수업 준비 바의 계산 | 필요한 개수는 90% 내림, 등불 선은 바의 80%. 백엔드는 노트와 서랍의 카드까지 세도록 바뀜. 화면이 `placed`를 보내는 일이 남음 | 구현 순서 2 전 |
 | 안내를 다 보고도 등불 선을 못 넘었을 때 넘어가기 | 넘어가기 없음 (C1에서 "판서하러 가기"가 켜지지 않고, 서버도 409로 거절) | 구현 순서 2 전 |
 
 문자 인증번호만으로 법정대리인 확인이 충분한지는 아직 확인하지 않음. 실제 가입을 받기 전에 개인정보 담당자나 전문가의 검토가 필요함.

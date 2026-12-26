@@ -2,6 +2,8 @@
 
 from datetime import date, timedelta
 
+import pytest
+
 from app.clock import now_kst
 from app.coverage import count_filled, needed_count
 from app.models import Keyword
@@ -94,6 +96,12 @@ def test_board_versions(client, lesson):
     detail = client.get(f"/sessions/{sid}").json()
     assert detail["board"]["data"]["lines"][0]["direction"] == "both"
 
+    # 서랍의 카드는 그대로 돌려주고, 안 보내면 칠판에 놓은 카드입니다.
+    drawer = {"id": "card-3", "text": "뱀", "x": 0, "y": 0, "placed": False}
+    assert saved({**both, "cards": [*BOARD["cards"], drawer]}) == {"version": 4, "changed": True}
+    cards = client.get(f"/sessions/{sid}").json()["board"]["data"]["cards"]
+    assert [c["placed"] for c in cards] == [True, True, False]
+
     wrong = {**BOARD, "lines": [{**BOARD["lines"][0], "direction": "backward"}]}
     assert client.put(f"/sessions/{sid}/board", json=wrong).status_code == 422
 
@@ -105,22 +113,47 @@ def test_needed_count_is_90_percent_rounded_down():
     assert [needed_count(n) for n in (0, 1, 5, 9, 10, 19, 21, 24)] == [0, 1, 4, 8, 9, 17, 18, 21]
 
 
-def test_count_filled_accepts_aliases_spacing_and_box_names():
-    keywords = [("양분", ["영양분"]), ("펌프 작용", []), ("생산자", []), ("뱀", []), ("메뚜기", [])]
+def _cards(*texts: str) -> dict:
+    return {"cards": [{"id": f"c{i}", "text": t} for i, t in enumerate(texts, 1)]}
+
+
+def test_count_filled_looks_at_cards_boxes_lines_and_memos():
+    keywords = [("양분", ["영양분"]), ("펌프 작용", []), ("생산자", []), ("뱀", []), ("메뚜기", []), ("매", [])]
     board = {
         "cards": [
             {"id": "c1", "text": "영양분"},  # 다른 표현
-            {"id": "c2", "text": "펌프작용"},  # 붙여 씀
-            {"id": "c3", "text": "밤", "memo": "뱀"},  # 잘못 들릴 수 있는 말, 메모는 세지 않음
-            {"id": "c4", "text": "메뚜기는 풀을 먹어"},  # 카드에 문장을 쓰면 단어로 치지 않음
+            {"id": "c2", "text": "펌프작용", "placed": False},  # 붙여 씀, 아직 서랍에 있는 카드
+            {"id": "c3", "text": "밤", "memo": "매가 먹어"},  # 밤은 잘못 들릴 수 있는 말이라 세지 않음, 메모는 셈
+            {"id": "c4", "text": "풀"},
         ],
         "boxes": [{"id": "b1", "name": "생산자"}],
-        "lines": [{"id": "l1", "from": "c1", "to": "c2", "label": "뱀"}],  # 선 위의 말도 세지 않음
+        "lines": [{"id": "l1", "from": "c1", "to": "c2", "label": "뱀에게"}],
     }
     c = count_filled(board, keywords)
-    assert (c.filled, c.total, c.needed, c.left, c.passed) == (3, 5, 4, 1, False)
-    assert c.counted_ids == ["c1", "c2", "b1"]
+    assert (c.filled, c.total, c.needed, c.left, c.passed) == (5, 6, 5, 0, True)
+    assert c.counted_ids == ["c1", "c2", "c3", "b1", "l1"]
     assert count_filled(None, []).passed  # 핵심 단어가 없는 차시는 바로 통과
+
+
+@pytest.mark.parametrize(
+    ("text", "filled"),
+    [
+        ("위", 1),
+        ("위는", 1),  # 조사
+        ("위와 뼈", 2),  # 한 카드에 두 단어
+        ("음식이 위에서 녹아요.", 1),  # 문장 속의 낱말
+        ("위험", 0),  # 낱말의 일부
+        ("뼈대", 0),
+        ("근 육", 1),  # 띄어쓰기
+        ("팔 안쪽 근육을", 1),  # 긴 단어 하나만. '근육'까지 두 개로 세지 않음
+        ("팔안쪽 근육", 1),
+        ("근육, 팔 안쪽 근육", 2),
+        ("", 0),
+    ],
+)
+def test_count_filled_matches_whole_words(text, filled):
+    keywords = [("위", []), ("뼈", []), ("근육", []), ("팔 안쪽 근육", ["안쪽 근육"])]
+    assert count_filled(_cards(text), keywords).filled == filled
 
 
 def test_explanation_needs_90_percent_of_keywords(client, db, lesson):
@@ -132,16 +165,17 @@ def test_explanation_needs_90_percent_of_keywords(client, db, lesson):
     talk = {"input_type": "text", "final_text": "메뚜기는 벼를 먹어."}
 
     assert client.get(f"/sessions/{sid}").json()["coverage"]["filled"] == 0  # 판서 전
-    saved = client.put(f"/sessions/{sid}/board", json=BOARD).json()  # 벼, 메뚜기, 상자 생산자
+    simple = {**BOARD, "cards": [{**c, "memo": None} for c in BOARD["cards"]]}
+    saved = client.put(f"/sessions/{sid}/board", json=simple).json()  # 벼, 메뚜기, 상자 생산자
     assert saved["coverage"] == {"filled": 3, "total": 10, "needed": 9, "left": 6, "passed": False,
                                  "counted_ids": ["card-1", "card-2", "box-1"]}
     refused = client.post(f"/sessions/{sid}/explanations", json=talk)
-    assert refused.status_code == 409 and "6개 더" in refused.json()["detail"]
-    assert "개구리" not in refused.json()["detail"]  # 빠진 단어는 알려 주지 않음
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "교과서를 다시 살펴보고 낱말을 더 써 볼까요?"  # 빠진 단어와 남은 개수는 말하지 않음
 
-    more = [{"id": f"k{i}", "text": w, "x": 0, "y": 0}
+    more = [{"id": f"k{i}", "text": w, "x": 0, "y": 0, "placed": False}  # 노트나 서랍의 카드도 셈
             for i, w in enumerate(["개구리", "뱀", "매", "영양분", "소비자", "먹이사슬"])]
-    fuller = {**BOARD, "cards": BOARD["cards"] + more}
+    fuller = {**simple, "cards": simple["cards"] + more}
     coverage = client.put(f"/sessions/{sid}/board", json=fuller).json()["coverage"]
     assert (coverage["filled"], coverage["left"], coverage["passed"]) == (8, 1, False)  # 영양분은 양분의 다른 표현 아님
 
