@@ -16,6 +16,8 @@ import { ReviewPanel } from "@/components/quiz/ReviewPanel";
 import { StudentWave } from "@/components/world/StudentWave";
 
 const MAX_RE_EXPLAINS = 2;
+// 왼쪽 카드의 버튼 줄(힌트, 판서 고치기, 판서 보기)이 한 줄에 들어가도록 조금 줄인 버튼
+const ROW_BUTTON = "h-[52px] px-3! text-base!";
 
 // 객관식은 고른 번호가 아니라 보기 글을 보여준다. 모르겠다는 답은 그대로 둔다.
 function answerText(item: QuizItem): string {
@@ -39,6 +41,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [explained, setExplained] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
+  const [composing, setComposing] = useState(false);
 
   const quiz = useQuizStore((state) => state.quiz);
   const hydrate = useQuizStore((state) => state.hydrate);
@@ -97,11 +100,12 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
           ) : null}
         </div>
 
-        <ReviewPanel messages={askBackMessages} showBoard={false} onToggleBoard={() => {}} action="sit-listen">
+        <ReviewPanel messages={askBackMessages} showBoard={false} action={composing ? "sit-listen" : "sit-idle"}>
           {!explained ? (
             <MicInput
               wordHints={[]}
               voiceAllowed={voiceAllowed}
+              onComposeChange={setComposing}
               onConfirmed={(confirmed) => {
                 setChatMessages((prev) => [...prev, { id: crypto.randomUUID(), speaker: "teacher", text: confirmed.confirmedText }]);
                 if (confirmed.confirmedText.length >= 5) setExplained(true);
@@ -132,7 +136,16 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   const reExplainedCorrect = item?.result?.state === "correct" && chatMessages.length > 0;
   const hintsLeft = item ? Math.max(item.hintSteps - item.hints.length, 0) : 0;
 
+  // 학생이 왜 그렇게 답했는지는 학생의 말로 먼저 하고, 이어서 왜 틀렸는지 묻는다
+  const viewBoardButton = (
+    <Button variant="secondary" className={ROW_BUTTON} onClick={() => setShowBoard((v) => !v)}>
+      <Icon name="eye" className="mr-2" />
+      {showBoard ? copy.quiz.reteach.closeBoard : copy.quiz.reteach.viewBoard}
+    </Button>
+  );
+
   const messages: ChatMessage[] = [
+    ...(item?.aiReason ? [{ id: "ai-reason", speaker: "student" as const, text: item.aiReason }] : []),
     { id: "ask-why-wrong", speaker: "student", text: copy.quiz.reteach.askWhyWrong },
     ...chatMessages,
   ];
@@ -193,7 +206,6 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
             <div className="flex w-full flex-col gap-1.5 rounded-[14px] bg-sky p-4">
               <p className="text-[13px] text-ink-soft">{copy.quiz.reteach.studentAnswerLabel}</p>
               <p className="font-display text-[24px] text-ink">{answerText(item)}</p>
-              {item.aiReason ? <p className="text-[14px] text-ink-soft">&ldquo;{item.aiReason}&rdquo;</p> : null}
             </div>
 
             {/* 정답은 다시 설명할 기회를 다 쓴 뒤에만 열린다 (서버가 그때까지 null을 보낸다) */}
@@ -206,6 +218,9 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
               </div>
             ) : null}
 
+            {/* 다시 설명할 기회를 다 쓴 뒤에도 판서는 다시 볼 수 있다 */}
+            {!canReExplain && board ? viewBoardButton : null}
+
             {/* 1회차는 힌트와 판서 고치기, 2·3회차는 잊어버렸다는 알림만 */}
             {canReExplain ? (
               <div className="flex w-full flex-col items-start gap-2.5 rounded-[14px] bg-cream p-4">
@@ -213,38 +228,48 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
                   <>
                     <p className="text-base text-coral-dark">{copy.quiz.forgottenNotice}</p>
                     {/* 2, 3회차에도 판서는 고칠 수 있다. 힌트는 1회차에서만 준다 */}
-                    <Button
-                      variant="secondary"
-                      className="h-[59px]"
-                      onClick={() => router.push(boardEditHref)}
-                    >
-                      <Icon name="crayon" className="mr-2" />
-                      {copy.quiz.editBoard}
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        className={ROW_BUTTON}
+                        onClick={() => router.push(boardEditHref)}
+                      >
+                        <Icon name="crayon" className="mr-2" />
+                        {copy.quiz.editBoard}
+                      </Button>
+                      {viewBoardButton}
+                    </div>
                   </>
                 ) : (
                   <>
-                    <p className="text-base text-ink">{copy.quiz.reteach.guide}</p>
+                    <p className="text-base text-ink">
+                      {copy.quiz.reteach.guide.split(/(?<=[.!?])\s+/).map((sentence) => (
+                        <span key={sentence} className="block">
+                          {sentence}
+                        </span>
+                      ))}
+                    </p>
                     {item.hints.map((hint) => (
                       <p key={hint.step} className="w-full rounded-lg bg-paper px-3 py-2 text-[15px] text-ink">
                         {hint.text}
                       </p>
                     ))}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {item.canHint ? (
-                        <Button variant="secondary" className="h-[59px]" onClick={handleHint}>
+                        <Button variant="secondary" className={ROW_BUTTON} onClick={handleHint}>
                           <Icon name="bulb" className="mr-2" />
                           {copy.quiz.reteach.hintButton(hintsLeft)}
                         </Button>
                       ) : null}
                       <Button
                         variant="secondary"
-                        className="h-[59px]"
+                        className={ROW_BUTTON}
                         onClick={() => router.push(boardEditHref)}
                       >
                         <Icon name="crayon" className="mr-2" />
                         {copy.quiz.editBoard}
                       </Button>
+                      {viewBoardButton}
                     </div>
                   </>
                 )}
@@ -258,10 +283,11 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
         messages={messages}
         board={board}
         showBoard={showBoard}
-        onToggleBoard={() => setShowBoard((v) => !v)}
-        action="sit-listen"
+        action={composing ? "sit-listen" : "sit-idle"}
       >
-        {canReExplain ? <MicInput wordHints={wordHints} voiceAllowed={voiceAllowed} onConfirmed={handleConfirmed} /> : null}
+        {canReExplain ? (
+          <MicInput wordHints={wordHints} voiceAllowed={voiceAllowed} onConfirmed={handleConfirmed} onComposeChange={setComposing} />
+        ) : null}
       </ReviewPanel>
 
       <div className="absolute right-8 bottom-8 flex items-center gap-3">

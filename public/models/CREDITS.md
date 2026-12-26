@@ -19,8 +19,5 @@ Meshy 무료 요금제 결과물은 [CC BY 4.0](https://docs.meshy.ai/en/webapp/
 | garden/planter.glb |  |  |  |  |
 | garden/watering-can.glb |  |  |  |  |
 | garden/flower-stella-stage1~4.glb |  |  |  |  |
-| garden/flower-torch-stage1~3.glb |  |  |  |  |
-| garden/flower-luna-stage1.glb |  |  |  |  |
-| garden/flower-cloud-stage1~4.glb |  |  |  |  |
 
 `School HQ 3D.glb`는 화질을 낮추지 않기로 하여 `assets-source/models/`에만 두고 아직 코드에 연결하지 않았습니다. 연결할 때 이 표에도 추가해 주세요.

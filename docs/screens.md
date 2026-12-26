@@ -537,7 +537,7 @@ P0은 프로토타입, P1은 시범 운영 전까지 구현. 가입은 화면을
 | 8 | 정한 일이 없음 | "새 수업 시작하기" | 학생이 없으면 A10, 있으면 B1 |
 
 - **완료 기준:** 여덟 상황이 순서대로 나오고, 점수나 밀린 개수는 보이지 않음. 지도 그림을 불러오지 못해도 오늘 할 일 카드는 쓸 수 있음. B2와 B5가 나오는 동안 카드는 누를 수 없고, 끝나면 바로 쓸 수 있음. 마을 단계와 등불 수는 서버 값만 씀
-- **구현 위치:** 화면 `app/home/page.tsx`, 3D 마을 `components/world/HomeVillageScene.tsx`(뒤 숲 나무, 숲속 학교 `public/models/school/forest-school.glb`, 화단, 선생님(나), 학생), 자리와 크기 `components/world/villageHomeLayout.ts`(Figma 좌표), 하늘, 구름, 언덕, 마당, 길, 우체통, 등불은 화면(HTML)에 있고 그림은 `public/images/village/`(Figma에서 내려받음). 마을 단계와 등불 규칙 `lib/rules/village.ts`, 가짜 API `getVillage`(`lib/api/mock.ts`, 읽으면 오늘을 온 날로 저장), 할 일 규칙 `lib/rules/homeStatus.ts`의 `computeHomeTasks`(표 순서대로 모아 최대 2개)
+- **구현 위치:** 화면 `app/home/page.tsx`, 3D 마을 `components/world/HomeVillageScene.tsx`(뒤 숲 나무, 숲속 학교 `public/models/school/schoolhouse.glb`, 화단, 선생님(나), 학생), 자리와 크기 `components/world/villageHomeLayout.ts`(Figma 좌표), 하늘, 구름, 언덕, 마당, 길, 우체통, 등불은 화면(HTML)에 있고 그림은 `public/images/village/`(Figma에서 내려받음). 마을 단계와 등불 규칙 `lib/rules/village.ts`, 가짜 API `getVillage`(`lib/api/mock.ts`, 읽으면 오늘을 온 날로 저장), 할 일 규칙 `lib/rules/homeStatus.ts`의 `computeHomeTasks`(표 순서대로 모아 최대 2개)
 - **현재 구현의 빈 곳:** 빈 집은 생략함. 등불 자리는 Figma대로 2개뿐이라 켜지는 수가 2를 넘어도 2개까지만 보임. 게시판에는 읽은 편지가 붙고(읽지 않은 편지는 먼저 봉투로 떨어짐) 최대 2장만 그림. 우체통과 게시판은 모두 편지함(`/letters`)으로 감. "숲으로 →"는 숲 개편(`/forest`) 전까지 열린 단원의 옛 단원 지도로 가고, 그동안 과목 탭과 학기 토글(5-2)은 홈에 없어 들어갈 길이 없음. 뒤 숲과 나무는 임시 모델(작은 숲 나무, 큰 숲 나무)이고, 건너뛴 쪽지시험 카드(표 4번)는 데이터가 없어 만들지 않음. 학생 말풍선은 오늘 수업이 있으면 "선생님! 오늘은 {수업 이름} 배워요?", 없으면 "선생님, 안녕하세요!"로 내가 정한 문구임. 서버는 아직 할 일을 한 가지만 주므로 `http.ts`는 한 장만 돌려줌
 
 ### B1. 숲 `/forest`

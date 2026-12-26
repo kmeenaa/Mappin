@@ -21,7 +21,7 @@ export const HOME_BLOOM_SLOTS: StagePoint[] = Array.from({ length: 8 }, (_, i) =
 export const HOME_CURRENT_FLOWER_AT: StagePoint = { x: HOME_GARDEN_X + 152, y: 509 };
 
 // 선생님(나): 학교 앞에 서 있다. 학생은 홈에 두지 않는다(숲에서 만난다)
-export const HOME_TEACHER = { feet: { x: 700, y: 462 }, height: 170 };
+export const HOME_TEACHER = { feet: { x: 700, y: 446 }, height: 170 };
 
 // 선생님이 방향키로 걸을 수 있는 땅(발이 닿는 점의 범위)과 걷는 빠르기(초당 px)
 export const HOME_WALK = { minX: 50, maxX: 974, minY: 392, maxY: 748, speed: 95 };

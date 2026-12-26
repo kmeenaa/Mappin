@@ -268,7 +268,7 @@ export default function HomePage() {
           />
           <div className="absolute inset-x-0 bg-[#a9d483]" style={{ top: 1000, height: 2480 }} />
         </div>
-        <Image src="/images/village/road.svg" alt="" width={420} height={300} className="absolute" style={{ left: 300, top: 420 }} />
+        <Image src="/images/village/road.svg" alt="" width={1024} height={920} className="absolute" style={{ left: 0, top: 0 }} />
       </div>
 
       {/* 3D 마을이 준비되면 화면이 켜진다. 준비되는 동안에는 아무것도 보이지 않고 눌러지지도 않는다 */}
@@ -334,7 +334,7 @@ export default function HomePage() {
             type="button"
             onClick={() => zoomTo("garden")}
             className="home-hint absolute z-10 flex items-center gap-1.5 rounded-full border-2 border-wood-light bg-paper px-3 py-1 text-[13px] text-wood-dark shadow-[0px_3px_8px_0px_#4a332626] hover:brightness-95"
-            style={{ left: HOME_PLANTER.at.x - 42, top: HOME_PLANTER.at.y + 12 }}
+            style={{ left: HOME_PLANTER.at.x - 42, top: HOME_PLANTER.at.y + 16 }}
           >
             <Icon name="search" />
             {copy.homeB0.hintGarden}
