@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Board, QuizItem, Utterance } from "@/lib/types";
@@ -27,6 +27,8 @@ function reactionMessages(item: QuizItem): ChatMessage[] {
 export default function CheckPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: sessionId } = use(params);
   const router = useRouter();
+  // 판서를 고치고 돌아온 경우: 풀던 문제부터 다시 연다.
+  const returnItemId = useSearchParams().get("item");
 
   const [ready, setReady] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -58,9 +60,11 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       if (result.basicQuiz.status === "scheduled") {
         await start();
       }
-      // 기본 문제도 시작할 때 시스템이 채점해서 온다. 첫 문제에 대한 학생의 말부터 보여 준다.
-      const first = useQuizStore.getState().quiz?.items[0];
-      if (first) setChatMessages(reactionMessages(first));
+      // 기본 문제도 시작할 때 시스템이 채점해서 온다. 처음 여는 문제에 대한 학생의 말부터 보여 준다.
+      const items = useQuizStore.getState().quiz?.items ?? [];
+      const openIndex = Math.max(items.findIndex((i) => i.itemId === returnItemId), 0);
+      setCurrentIndex(openIndex);
+      if (items[openIndex]) setChatMessages(reactionMessages(items[openIndex]));
 
       const children = await api.getChildren();
       if (cancelled) return;
@@ -71,7 +75,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     return () => {
       cancelled = true;
     };
-  }, [sessionId, hydrate, start, router]);
+  }, [sessionId, returnItemId, hydrate, start, router]);
 
   async function handleConfirmed(itemId: string, confirmed: ConfirmedUtterance) {
     const utterance: Utterance = {
@@ -202,7 +206,7 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
                     <Button
                       variant="secondary"
                       className="h-[59px]"
-                      onClick={() => router.push(`/session/${sessionId}/board`)}
+                      onClick={() => router.push(`/session/${sessionId}/board?from=check&item=${item.itemId}`)}
                     >
                       <Icon name="crayon" className="mr-2" />
                       {copy.explain.editBoard}
