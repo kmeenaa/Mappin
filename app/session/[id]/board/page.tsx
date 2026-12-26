@@ -21,6 +21,7 @@ import { BoxNameSheet } from "@/components/board/BoxNameSheet";
 import { LinkLabelSheet } from "@/components/board/LinkLabelSheet";
 import { TutorialOwl } from "@/components/world/TutorialOwl";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
+import { useMoveToStep } from "@/components/session/useMoveToStep";
 
 function nextFreePosition(placedCount: number): { x: number; y: number } {
   // 칠판 면(648x500)에 한 줄 4장씩, 카드가 서로 겹치지 않게 놓는다.
@@ -56,6 +57,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const hydrate = useBoardStore((state) => state.hydrate);
   const board = useBoardStore((state) => state.board);
   const unplacedCards = useBoardStore((state) => state.unplacedCards);
+  const step = useBoardStore((state) => state.step);
   const saveStatus = useBoardStore((state) => state.saveStatus);
   const mode = useBoardStore((state) => state.mode);
   const groupSelection = useBoardStore((state) => state.groupSelection);
@@ -81,7 +83,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const redo = useBoardStore((state) => state.redo);
   const future = useBoardStore((state) => state.future);
   const pressGuide = useBoardStore((state) => state.pressGuide);
-  const goToStep = useBoardStore((state) => state.goToStep);
+  const moveToStep = useMoveToStep(sessionId);
   const retrySave = useBoardStore((state) => state.retrySave);
 
   useEffect(() => {
@@ -121,8 +123,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
       setShowCoverageOverlay(true);
       return;
     }
-    await goToStep("explain");
-    router.push(routeForStep("explain", sessionId));
+    await moveToStep("explain");
   }
 
   function handleLeave() {
@@ -146,10 +147,10 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   return (
     <SessionShell
       layout="stage"
-      currentStep="board"
-      sessionId={sessionId}
+      currentStep={step}
       saveStatus={saveStatus}
       onExit={handleLeave}
+      onStepBack={moveToStep}
       guideSlot={
         ready ? (
           <Guide getLine={pressGuide} activitySignal={`${board.cards.length}-${board.boxes.length}-${board.lines.length}`} />
@@ -299,7 +300,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
                     className="h-[55px]"
                     onClick={() => {
                       setShowCoverageOverlay(false);
-                      router.push(routeForStep("keywords", sessionId));
+                      void moveToStep("keywords");
                     }}
                   >
                     <Icon name="notebook" className="mr-2" />
@@ -309,10 +310,9 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
                 {process.env.NODE_ENV !== "production" ? (
                   <button
                     type="button"
-                    onClick={async () => {
+                    onClick={() => {
                       setShowCoverageOverlay(false);
-                      await goToStep("explain");
-                      router.push(routeForStep("explain", sessionId));
+                      void moveToStep("explain");
                     }}
                     className="text-xs text-ink-soft underline"
                   >

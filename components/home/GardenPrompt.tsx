@@ -1,14 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
 import { copy } from "@/content/copy";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useTypedLength } from "@/components/session/DialogueBubble";
 import { TutorialOwl } from "@/components/world/TutorialOwl";
 import { HOME_PLANTER } from "@/components/world/villageHomeLayout";
-
-const GIVE_UP_MS = 10000; // 누르지 않고 이만큼 지나면 닫힌다 (B2)
 
 type GardenPromptProps = {
   /** 교장선생님이 하는 말 */
@@ -22,15 +19,10 @@ type GardenPromptProps = {
 };
 
 // B2. 화단 물 주기: 홈 위에 겹쳐 뜨는 짧은 안내. 아래에는 교장선생님과 말, 화단 위에는 큰 물뿌리개 버튼과 작은 "나중에".
+// 둘 중 하나를 누를 때까지 저절로 닫히지 않는다.
 export function GardenPrompt({ line, busy, canWater, onWater, onClose }: GardenPromptProps) {
   const typed = useTypedLength(line, line);
   const shown = Array.from(line).slice(0, typed).join("");
-
-  useEffect(() => {
-    if (!canWater || busy) return;
-    const timer = window.setTimeout(onClose, GIVE_UP_MS);
-    return () => window.clearTimeout(timer);
-  }, [canWater, busy, onClose]);
 
   return (
     // 이 창이 떠 있는 동안 아래의 오늘 할 일 카드 같은 것은 눌리지 않는다

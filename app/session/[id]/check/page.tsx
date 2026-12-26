@@ -1,12 +1,16 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Board, QuizItem, Utterance } from "@/lib/types";
 import { boardWords } from "@/lib/rules/boardWords";
 import { useQuizStore } from "@/stores/quizStore";
+import { nextReteachItem } from "@/lib/rules/quizRoutes";
+import { GradeScene } from "@/components/quiz/GradeScene";
+import { SolveScene } from "@/components/quiz/SolveScene";
+import { useQuizHeader } from "@/components/quiz/useQuizHeader";
 import { SessionShell } from "@/components/session/SessionShell";
 import { MicInput, type ConfirmedUtterance } from "@/components/session/MicInput";
 import { ChatLog, type ChatMessage } from "@/components/session/ChatLog";
@@ -17,7 +21,12 @@ import { Icon } from "@/components/ui/Icon";
 import { playSfx } from "@/lib/sound/sfx";
 import { isCorrectButConfused, isMarkedCorrect } from "@/lib/rules/quizMarks";
 
-// 학생의 말. 기본 문제도 시작할 때 시스템이 채점해 오므로, 문제를 열면 곧바로 이 말을 한다.
+const SOLVE_MS = 6_000; // 3문항이라 쪽지시험(10초)보다 짧게 푼다
+
+// 학생이 시험지를 풀고(solving), 채점 결과를 공개한 뒤(grading), 틀린 문제만 다시 설명한다(reteach)
+type Phase = "loading" | "solving" | "grading" | "reteach";
+
+// 학생의 말. 다시 설명할 문제를 열거나 학생이 다시 풀면 이 말을 한다.
 // 아이는 채점하지 않는다. 맞았는지 틀렸는지에 따라 학생이 한마디 한다.
 function reactionMessages(item: QuizItem): ChatMessage[] {
   const result = item.result;
@@ -38,8 +47,10 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   // 판서를 고치고 돌아온 경우: 풀던 문제부터 다시 연다.
   const returnItemId = useSearchParams().get("item");
 
-  const [ready, setReady] = useState(false);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [startFailed, setStartFailed] = useState(false);
+  const [currentItemId, setCurrentItemId] = useState<string | null>(null);
   const [voiceAllowed, setVoiceAllowed] = useState(false);
   const [board, setBoard] = useState<Board | null>(null);
   const [showBoard, setShowBoard] = useState(false);
@@ -52,40 +63,57 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
   const reExplainItem = useQuizStore((state) => state.reExplainItem);
   const requestHint = useQuizStore((state) => state.requestHint);
   const finish = useQuizStore((state) => state.finish);
+  const header = useQuizHeader(quiz);
+
+  // 학생이 문제를 푼다. 답과 채점 결과가 함께 오지만, 결과는 "채점하러 가기"를 누른 뒤에 보여 준다.
+  const solve = useCallback(async () => {
+    setStartFailed(false);
+    try {
+      await start();
+      setStartedAt(Date.now());
+    } catch {
+      setStartFailed(true); // 이 화면에 남아 다시 누를 수 있다
+    }
+  }, [start]);
+
+  function openReteach(item: QuizItem) {
+    setCurrentItemId(item.itemId);
+    setChatMessages(reactionMessages(item));
+    setPhase("reteach");
+  }
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const loaded = await api.getSession(sessionId);
+      const [loaded, children] = await Promise.all([api.getSession(sessionId), api.getChildren()]);
       if (cancelled) return;
       setBoard(loaded.board);
+      setVoiceAllowed(children.find((c) => c.id === loaded.childId)?.voiceAllowed ?? false);
 
-      const result = await api.finishSession(sessionId);
+      const { basicQuiz } = await api.finishSession(sessionId);
       if (cancelled) return;
-      if (!result.basicQuiz) {
+      if (!basicQuiz || basicQuiz.status === "done") {
         router.replace(`/session/${sessionId}/done`);
         return;
       }
-      hydrate(result.basicQuiz);
-      if (result.basicQuiz.status === "scheduled") {
-        await start();
+      hydrate(basicQuiz);
+      if (basicQuiz.status === "scheduled") {
+        setPhase("solving");
+        await solve();
+        return;
       }
-      // 기본 문제도 시작할 때 시스템이 채점해서 온다. 처음 여는 문제에 대한 학생의 말부터 보여 준다.
-      const items = useQuizStore.getState().quiz?.items ?? [];
-      const openIndex = Math.max(items.findIndex((i) => i.itemId === returnItemId), 0);
-      setCurrentIndex(openIndex);
-      if (items[openIndex]) setChatMessages(reactionMessages(items[openIndex]));
-
-      const children = await api.getChildren();
-      if (cancelled) return;
-      const child = children.find((c) => c.id === loaded.childId);
-      setVoiceAllowed(child?.voiceAllowed ?? false);
-      setReady(true);
+      // 이미 푼 문제다. 판서를 고치고 돌아왔으면 그 문제로, 나갔다가 다시 왔으면 채점 결과부터 보여 준다.
+      const returnItem = basicQuiz.items.find((i) => i.itemId === returnItemId);
+      if (returnItem) {
+        setCurrentItemId(returnItem.itemId);
+        setChatMessages(reactionMessages(returnItem));
+      }
+      setPhase(returnItem ? "reteach" : "grading");
     })();
     return () => {
       cancelled = true;
     };
-  }, [sessionId, returnItemId, hydrate, start, router]);
+  }, [sessionId, returnItemId, hydrate, solve, router]);
 
   async function handleConfirmed(itemId: string, confirmed: ConfirmedUtterance) {
     const utterance: Utterance = {
@@ -98,12 +126,18 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
       itemId,
       createdAt: new Date().toISOString(),
     };
-    const updated = await reExplainItem(itemId, utterance);
-    setChatMessages((prev) => [
-      ...prev,
-      { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText },
-      ...(updated ? reactionMessages(updated) : []),
-    ]);
+    // 보낸 말을 바로 보여 주고, 학생의 답을 기다린다. 보내지 못했으면 지우고 입력칸에 되돌린다(MicInput)
+    setChatMessages((prev) => [...prev, { id: utterance.id, speaker: "teacher", text: confirmed.confirmedText }]);
+    try {
+      const updated = await reExplainItem(itemId, utterance);
+      if (updated) {
+        setChatMessages((prev) => [...prev, ...reactionMessages(updated)]);
+        playSfx(isMarkedCorrect(updated.result) ? "correct" : "wrong");
+      }
+    } catch (error) {
+      setChatMessages((prev) => prev.filter((message) => message.id !== utterance.id));
+      throw error;
+    }
   }
 
   async function handleHint(itemId: string) {
@@ -112,35 +146,19 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     await requestHint(itemId, (item.hints.length + 1) as 1 | 2);
   }
 
-  async function goNext() {
-    if (currentIndex >= (quiz?.items.length ?? 0) - 1) {
-      // 기본 문제를 끝낸 것으로 저장한다. 저장하지 않으면 홈의 오늘 할 일에 "이어서"로 계속 남는다.
-      setFinishState("saving");
-      try {
-        await finish();
-      } catch {
-        setFinishState("error"); // 이 화면에 남아 다시 누를 수 있다
-        return;
-      }
-      router.push(`/session/${sessionId}/done`);
-    } else {
-      const nextItem = quiz?.items[currentIndex + 1];
-      setCurrentIndex((i) => i + 1);
-      setChatMessages(nextItem ? reactionMessages(nextItem) : []);
+  async function finishCheck() {
+    // 기본 문제를 끝낸 것으로 저장한다. 저장하지 않으면 홈의 오늘 할 일에 "이어서"로 계속 남는다.
+    setFinishState("saving");
+    try {
+      await finish();
+    } catch {
+      setFinishState("error"); // 이 화면에 남아 다시 누를 수 있다
+      return;
     }
+    router.push(`/session/${sessionId}/done`);
   }
 
-  // 맞았어요/틀렸어요 알약이 뜰 때 소리를 낸다
-  const verdictItemId = quiz?.items[currentIndex]?.itemId;
-  const verdictResult = quiz?.items[currentIndex]?.result ?? null;
-  const verdictState = verdictResult?.state;
-  const verdictMarked = isMarkedCorrect(verdictResult);
-  useEffect(() => {
-    if (!verdictState) return;
-    playSfx(verdictMarked ? "correct" : "wrong");
-  }, [verdictItemId, verdictState, verdictMarked]);
-
-  if (!ready || !quiz) {
+  if (phase === "loading" || !quiz) {
     return (
       <div className="flex h-dvh items-center justify-center text-ink-soft">
         <p>불러오는 중</p>
@@ -148,22 +166,61 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
     );
   }
 
+  const shell = {
+    layout: "stage" as const,
+    currentStep: "check" as const,
+    saveStatus: finishState === "idle" ? ("saved" as const) : finishState,
+    onExit: () => router.push("/home"),
+  };
+
+  if (phase === "solving") {
+    return (
+      <SessionShell {...shell}>
+        <SolveScene
+          quiz={quiz}
+          title={header.title}
+          name={header.name}
+          totalMs={SOLVE_MS}
+          startedAt={startedAt}
+          failed={startFailed}
+          onRetry={solve}
+          onGrade={() => setPhase("grading")}
+        />
+      </SessionShell>
+    );
+  }
+
+  if (phase === "grading") {
+    const wrongItem = nextReteachItem(quiz);
+    return (
+      <SessionShell {...shell}>
+        <GradeScene
+          quiz={quiz}
+          title={header.title}
+          name={header.name}
+          action={
+            wrongItem
+              ? { label: copy.quiz.goReteach, onClick: () => openReteach(wrongItem) }
+              : { label: copy.check.finishCheck, onClick: finishCheck, disabled: finishState === "saving" }
+          }
+        />
+      </SessionShell>
+    );
+  }
+
+  const currentIndex = quiz.items.findIndex((i) => i.itemId === currentItemId);
   const item: QuizItem | null = quiz.items[currentIndex] ?? null;
   const isCorrectState = item?.result?.state === "correct";
-  const isLast = currentIndex >= quiz.items.length - 1;
+  // 다시 설명할 다른 문제. 없으면 이 문제를 마치고 수업을 끝낸다.
+  const nextItem = nextReteachItem(quiz, currentItemId);
+  const isLast = nextItem === null || nextItem.itemId === currentItemId;
   const needsReExplain = item?.result !== null && !isCorrectState;
   const reExplainDone = needsReExplain && item && item.result && item.result.reExplainsLeft <= 0;
   const resolved = isCorrectState || reExplainDone;
   const canAskReExplain = needsReExplain && !reExplainDone && item;
 
   return (
-    <SessionShell
-      layout="stage"
-      currentStep="check"
-      sessionId={sessionId}
-      saveStatus={finishState === "idle" ? "saved" : finishState}
-      onExit={() => router.push("/home")}
-    >
+    <SessionShell {...shell}>
       {/* 왼쪽: 확인 문제 카드 */}
       <div className="absolute top-[88px] left-6 flex h-[592px] w-[600px] flex-col items-start gap-4 overflow-y-auto rounded-3xl border-2 border-wood-light bg-paper p-6 shadow-[0px_12px_24px_0px_#4a33263d]">
         {item ? (
@@ -298,7 +355,11 @@ export default function CheckPage({ params }: { params: Promise<{ id: string }> 
         </p>
       ) : null}
       <div className="absolute right-8 bottom-8">
-        <Button className="h-[55px] whitespace-nowrap" disabled={!resolved || finishState === "saving"} onClick={goNext}>
+        <Button
+          className="h-[55px] whitespace-nowrap"
+          disabled={!resolved || finishState === "saving"}
+          onClick={() => (isLast ? finishCheck() : openReteach(nextItem))}
+        >
           {isLast ? copy.check.finishCheck : copy.check.next}
         </Button>
       </div>

@@ -7,6 +7,7 @@ import { copy } from "@/content/copy";
 import type { LessonPublic } from "@/lib/types";
 import { useBoardStore } from "@/stores/boardStore";
 import { SessionShell } from "@/components/session/SessionShell";
+import { useMoveToStep } from "@/components/session/useMoveToStep";
 import { Guide } from "@/components/session/Guide";
 import { NoteBook, NOTE_CARD_CLASS } from "@/components/session/NoteBook";
 import { CardInput } from "@/components/board/CardInput";
@@ -31,11 +32,12 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
   const hydrate = useBoardStore((state) => state.hydrate);
   const board = useBoardStore((state) => state.board);
   const unplacedCards = useBoardStore((state) => state.unplacedCards);
+  const step = useBoardStore((state) => state.step);
   const saveStatus = useBoardStore((state) => state.saveStatus);
   const addCard = useBoardStore((state) => state.addCard);
   const updateCardText = useBoardStore((state) => state.updateCardText);
   const deleteCard = useBoardStore((state) => state.deleteCard);
-  const goToStep = useBoardStore((state) => state.goToStep);
+  const moveToStep = useMoveToStep(sessionId);
   const coverage = useBoardStore((state) => state.coverage);
   const retrySave = useBoardStore((state) => state.retrySave);
 
@@ -47,9 +49,7 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
       hydrate(session);
       setLesson(lessons.find((l) => l.id === session.lessonId) ?? null);
       setReady(true);
-      // 단계 알약으로 돌아온 경우(?back=1)에는 진행 중인 화면으로 다시 보내지 않는다.
-      const cameBack = new URLSearchParams(window.location.search).get("back") === "1";
-      if (session.step !== "keywords" && !cameBack) {
+      if (session.step !== "keywords") {
         router.replace(routeForStep(session.step, sessionId));
       }
     })();
@@ -82,17 +82,11 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
     addCard(text);
   }
 
-  async function proceedToBoard() {
-    await goToStep("board");
-    router.push(routeForStep("board", sessionId));
-  }
-
   return (
     <SessionShell
       layout="stage"
       guideClassName="bottom-4 left-4"
-      currentStep="keywords"
-      sessionId={sessionId}
+      currentStep={step}
       saveStatus={saveStatus}
       onExit={() => router.push("/home")}
       guideSlot={
@@ -160,7 +154,7 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
                 {copy.keywords.needMoreWords}
               </span>
             ) : null}
-            <Button onClick={proceedToBoard} disabled={!canProceed} className="h-[55px] shrink-0">
+            <Button onClick={() => moveToStep("board")} disabled={!canProceed} className="h-[55px] shrink-0">
               {copy.keywords.next}
             </Button>
           </>

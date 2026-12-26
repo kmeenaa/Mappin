@@ -3,7 +3,6 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import { boxesAfterCardDrop } from "@/lib/rules/boxGeometry";
 import { getBoardHelpLine, getBoardHelpState } from "@/lib/rules/boardHelp";
-import { isEarlierStep } from "@/lib/rules/sessionRoutes";
 import type { Board, BoardCoverage, Card, LessonStep, LineDirection, Session } from "@/lib/types";
 
 export type BoardMode = "move" | "group" | "link" | "erase";
@@ -58,7 +57,8 @@ type BoardStoreState = {
   undo: () => void;
   redo: () => void;
   pressGuide: () => string;
-  goToStep: (step: LessonStep) => Promise<void>;
+  /** 판서를 저장하고 단계를 바꾼다. 저장하지 못했으면 고친 판서가 사라지지 않게 그대로 있고 false를 준다 */
+  goToStep: (step: LessonStep) => Promise<boolean>;
   /** 저장이 실패했을 때 다시 보낸다 */
   retrySave: () => Promise<void>;
 };
@@ -367,12 +367,12 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     async goToStep(step) {
       const { sessionId } = get();
-      if (!sessionId) return;
+      if (!sessionId) return false;
       await saveNow(sessionId, payload, set);
-      // 돌아가서 다시 앞으로 갈 때 가장 멀리 간 단계를 뒤로 내리지 않는다.
-      if (isEarlierStep(step, get().step) || step === get().step) return;
+      if (get().saveStatus === "error") return false;
       await api.setSessionStep(sessionId, step);
       set({ step });
+      return true;
     },
 
     async retrySave() {

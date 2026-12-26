@@ -144,6 +144,7 @@ export const copy = {
     wrongCode: (attemptsLeft: number) => `인증번호가 달라요. 남은 기회 ${attemptsLeft}번`,
     expired: "시간이 지났어요. 다시 받아주세요",
     tooManyFails: "너무 많이 틀렸어요. 번호를 다시 받아주세요",
+    devSkip: "테스트: 인증 건너뛰기",
   },
 
   childProfile: {
@@ -610,13 +611,13 @@ export const copy = {
 
   sessionShell: {
     exit: "나가기",
-    goBackTo: (label: string) => `${label} 단계로 돌아가기`,
     exitSavedNotice: "여기까지 저장했어요",
     saveStatus: {
       saving: "저장 중",
       saved: "저장됨",
       error: "저장 안 됨",
     },
+    stepBack: (label: string) => `${label} 단계로 돌아가기`,
     stepLabels: {
       keywords: "노트",
       board: "판서",
@@ -722,6 +723,8 @@ export const copy = {
     failed: "소리를 알아듣지 못했어요",
     textPlaceholder: "여기에 설명을 써보세요",
     textConfirm: "다 썼어요",
+    sending: "생각하고 있어요",
+    sendFailed: "설명을 보내지 못했어요. 다시 보내 주세요",
   },
 
   // 대사창 안에서 말하거나 글로 쓸 때 (설명하기, 질문받기)
@@ -825,6 +828,7 @@ export const copy = {
 
   check: {
     title: "확인 문제",
+    sheetTitle: (order: string, name: string) => `확인 문제 · ${order ? `${order}차시 ` : ""}${name}`,
     questionLabel: (n: number) => `${n}번 문제`,
     explainPrompt: "다시 알려주세요",
     hint: "힌트",

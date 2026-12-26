@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
+import { devToolsEnabled } from "@/lib/devTools";
 import { isValidPhone } from "@/lib/rules/signupValidation";
 import { useSignupStore } from "@/stores/signupStore";
 import { Input } from "@/components/ui/Input";
@@ -151,9 +152,9 @@ export default function VerifyPage() {
             </Button>
           </div>
 
-          {process.env.NODE_ENV !== "production" ? (
+          {devToolsEnabled() ? (
             <button type="button" onClick={handleSkipForTesting} className="self-start text-[12px] text-ink-soft underline">
-              테스트: 인증 건너뛰기
+              {copy.verify.devSkip}
             </button>
           ) : null}
         </FormCard>

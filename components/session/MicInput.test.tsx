@@ -30,6 +30,41 @@ describe("MicInput", () => {
     });
   });
 
+  it("답이 올 때까지 다시 보낼 수 없다", async () => {
+    let finish = () => {};
+    const onConfirmed = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed={false} onConfirmed={onConfirmed} />);
+    await userEvent.type(screen.getByPlaceholderText("여기에 설명을 써보세요"), "뿌리가 물을 흡수해요");
+    await userEvent.click(screen.getByRole("button", { name: "다 썼어요" }));
+    expect(screen.getByRole("status")).toHaveTextContent("생각하고 있어요");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    await act(async () => finish());
+    expect(screen.getByPlaceholderText("여기에 설명을 써보세요")).toHaveValue("");
+    expect(onConfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("화면이 바뀌기 전에 연달아 눌러도 한 번만 보낸다", async () => {
+    const onConfirmed = vi.fn(() => new Promise<void>(() => {}));
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed={false} onConfirmed={onConfirmed} />);
+    await userEvent.type(screen.getByPlaceholderText("여기에 설명을 써보세요"), "뿌리가 물을 흡수해요");
+    const button = screen.getByRole("button", { name: "다 썼어요" });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(onConfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("보내지 못하면 쓴 글을 되돌려 준다", async () => {
+    const onConfirmed = vi.fn().mockRejectedValue(new Error("연결 실패"));
+    render(<MicInput sessionId="21" wordHints={[]} voiceAllowed={false} onConfirmed={onConfirmed} />);
+    await userEvent.type(screen.getByPlaceholderText("여기에 설명을 써보세요"), "뿌리가 물을 흡수해요");
+    await userEvent.click(screen.getByRole("button", { name: "다 썼어요" }));
+    expect(await screen.findByDisplayValue("뿌리가 물을 흡수해요")).toBeInTheDocument();
+    expect(screen.getByText("설명을 보내지 못했어요. 다시 보내 주세요")).toBeInTheDocument();
+  });
+
   it("offers speak-or-write when voice is allowed and the browser supports it", () => {
     installMicrophone();
     render(<MicInput sessionId="21" wordHints={[]} voiceAllowed onConfirmed={vi.fn()} />);
