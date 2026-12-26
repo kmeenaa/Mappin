@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
 import type { Child, Garden, HomeTask, Letter, TreeStage, UnitSummary, Village } from "@/lib/types";
+import { dueDateText } from "@/lib/rules/dueDateLabel";
 import { Button } from "@/components/ui/Button";
 import { DevPanel } from "@/components/home/DevPanel";
 import { Logo } from "@/components/ui/Logo";
@@ -110,6 +111,7 @@ export default function HomePage() {
   const [child, setChild] = useState<Child | null>(null);
   const [units, setUnits] = useState<UnitSummary[] | null>(null);
   const [village, setVillage] = useState<Village | null>(null);
+  const [today, setToday] = useState("");
   // 오늘 자란 나무 ("오늘 할 일 끝!" 카드에 보여 준다)
   const [grownToday, setGrownToday] = useState<TreeStage[]>([]);
   const [tasks, setTasks] = useState<HomeTask[]>([]);
@@ -146,8 +148,9 @@ export default function HomePage() {
       if (!found) return;
 
       villageRequest.current ??= api.getVillage(found.id);
-      const villageNow = await villageRequest.current;
+      const [villageNow, todayNow] = await Promise.all([villageRequest.current, api.getToday(found.id)]);
       if (!cancelled) {
+        setToday(todayNow);
         setVillage(villageNow);
         if (villageNow.garden.canWaterToday) setGardenPrompt("ask");
       }
@@ -266,11 +269,6 @@ export default function HomePage() {
   if (!child || !units || !village) return null;
 
   const garden = village.garden;
-  const today = new Date().toLocaleDateString("ko-KR", {
-    month: "long",
-    day: "numeric",
-    weekday: "long",
-  });
 
   return (
     <Stage className="bg-[#6fb8e6]">
@@ -434,7 +432,7 @@ export default function HomePage() {
       <section className="absolute right-5 bottom-5 flex w-max min-w-[284px] max-w-[470px] flex-col gap-2.5 rounded-[20px] border-2 border-wood-light bg-paper p-[18px] shadow-[0px_8px_24px_0px_#4a33262e]">
         <div className="flex items-center gap-2 whitespace-nowrap">
           <h2 className="font-display text-2xl text-ink">{copy.homeB0.todayTitle}</h2>
-          <span className="text-[13px] text-ink-soft">{today}</span>
+          <span className="text-[13px] text-ink-soft">{dueDateText(today)}</span>
         </div>
         {tasks.map((task, i) => (
           <div key={i} className="flex items-center justify-between gap-2 rounded-[14px] bg-cream p-2.5">

@@ -297,6 +297,11 @@ describe("httpApi", () => {
     expect(await api.getHomeTask("11")).toMatchObject({ kind: "quiz", quizId: "31" });
   });
 
+  it("오늘 날짜는 기기 시계가 아니라 서버를 따른다", async () => {
+    replies["GET /students/11/home"] = { today: "2031-02-03", lessons: [], due_quizzes: [] };
+    expect(await api.getToday("11")).toBe("2031-02-03");
+  });
+
   it("홈의 할 일, 숲, 홈 마을, 편지는 서버의 수업과 시험 기록으로 만든다", async () => {
     const done = (round_no: number) => ({ ...QUIZ, quiz_id: 30 + round_no, round_no, status: "done" });
     const basic = { ...QUIZ, quiz_id: 30, round_no: 0, kind: "basic", due_date: "2026-12-24", status: "done" };

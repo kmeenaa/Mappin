@@ -19,6 +19,7 @@ import {
 } from "@/lib/api/contract";
 import tutorialLesson from "@/content/lessons/tutorial.json";
 import { getOpeningSeenAt, markOpeningSeen } from "@/lib/api/device";
+import { mockToday } from "@/lib/api/mock/clock";
 import { mockLessons, mockUnitSummaries } from "@/lib/api/mock/fixtures";
 import {
   mockAddUtterance,
@@ -125,6 +126,10 @@ export const mockApi: ApiClient = {
   async getUnits() {
     const units = await delay(mockUnitSummaries);
     return units.map((unit) => unitSummarySchema.parse(unit));
+  },
+
+  async getToday() {
+    return delay(mockToday());
   },
 
   async getHomeTasks(childId) {

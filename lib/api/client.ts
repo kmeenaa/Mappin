@@ -41,6 +41,8 @@ export type ConsentStatus = Record<ConsentKey, { agreed: boolean; at: string }>;
 export type ApiClient = {
   getChildren(): Promise<Child[]>;
   getLessons(): Promise<LessonPublic[]>;
+  /** 오늘 날짜(YYYY-MM-DD). 서버의 한국 날짜에 날짜 건너뛰기를 더한 값이라, 화면은 기기 시계 대신 이것을 쓴다 */
+  getToday(childId: string): Promise<string>;
   /** B0 숲속 마을의 대단원 구역 목록 */
   getUnits(): Promise<UnitSummary[]>;
   getHomeTask(childId: string): Promise<HomeTask>;
