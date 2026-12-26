@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { studentModelUrl } from "@/content/students";
 import { useStudentAnimal } from "@/stores/studentStore";
-import { AnimatedModel } from "@/components/world/AnimatedModel";
+import { AnimatedModel, type HeldItem } from "@/components/world/AnimatedModel";
 import { Model } from "@/components/world/Model";
 import { WorldCanvas, type WorldStatus } from "@/components/world/WorldCanvas";
 import { SIN, type StagePoint } from "@/components/world/islandLayout";
@@ -35,6 +35,9 @@ const STUDENT_TILT = (5 * Math.PI) / 180;
 // 앞뒤 간격(도화지 px)은 카메라 각도가 낮아지면 같은 실제 거리가 더 적게 보인다. 25도 기준으로 잡은 값을 맞춘다.
 const DEPTH = Math.sin(STUDENT_TILT) / SIN;
 
+// 쓰는 동안 오른손에 쥐는 연필. 손뼈(RightHand)에 붙어 팔을 따라 움직인다. 위치와 방향은 화면을 보며 맞춘 값
+const PENCIL_IN_HAND: HeldItem = { url: "/models/school/pencil-web.glb", bone: "RightHand", length: 0.26, position: [0, 0, 0], rotation: [Math.PI / 2, 0, -0.9] };
+
 // 책상 위 물건. 책상 모델은 가로 1.9, 높이 1.68이라 윗면 높이는 책상 가로(146)의 1.68/1.9배이다.
 const DESK_TOP = (146 * 1.68) / 1.9;
 // 펼친 노트는 책상 위에 평평하게 눕혀 둔다.
@@ -54,6 +57,7 @@ export function StudentWorld({ feet, action, raiseHand = false, burst, fidget = 
         animation={action}
         occasional={action === "sit-listen" ? { animation: "sit-nod", every: [3, 6] } : action === "sit-idle" && fidget ? { animation: "sit-scratch", every: [6, 11] } : undefined}
         burst={burst}
+        hold={action === "sit-write" ? PENCIL_IN_HAND : undefined}
         overlay={{ animation: "sit-raise", active: raiseHand, holdAt: 1.0, rise: 0.9, fall: 1.1, minHold: 2.0 }}
         lift={74 * scale}
       />
@@ -68,18 +72,6 @@ export function StudentWorld({ feet, action, raiseHand = false, burst, fidget = 
         shadow={false}
         lift={DESK_TOP * scale * Math.cos(STUDENT_TILT)}
       />
-      {/* 연필은 쓰는 동작(sit-write)을 할 때만 손에 쥔다 */}
-      {action === "sit-write" ? (
-        <Model
-          url="/models/school/pencil-web.glb"
-          at={{ x: feet.x + 14 * scale, y: feet.y + 52 * scale * DEPTH }}
-          size={{ width: 8 * scale }}
-          rotationX={-Math.PI / 2}
-          rotationY={Math.PI / 2 + 0.5}
-          shadow={false}
-          lift={(DESK_TOP + 4) * scale * Math.cos(STUDENT_TILT)}
-        />
-      ) : null}
     </WorldCanvas>
   );
 }

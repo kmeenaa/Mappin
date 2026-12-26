@@ -1,6 +1,6 @@
 import { loadSoundSetting, useSoundStore } from "@/stores/soundStore";
 
-// 효과음은 파일 없이 브라우저(Web Audio)로 만들어 낸다. 소리는 모두 짧고 부드럽게 한다.
+// 효과음은 브라우저(Web Audio)로 만들어 내거나(도장, 자람, 물주기), 파일을 불러 쓴다(누르기, 맞음, 틀림). 소리는 모두 짧고 부드럽게 한다.
 export type Sfx = "click" | "stamp" | "correct" | "wrong" | "grow" | "water";
 
 type Env = { ctx: AudioContext; out: GainNode };
@@ -104,6 +104,57 @@ const RECIPES: Record<Sfx, (e: Env) => void> = {
   },
 };
 
+// 파일로 만든 효과음. 파일이 아직 불러와지기 전에는 위의 합성 소리로 대신한다(처음 한두 번만).
+const FILE_SFX: Partial<Record<Sfx, { url: string; gain: number }>> = {
+  click: { url: "/sounds/pop.mp3", gain: 1 },
+  correct: { url: "/sounds/correct.mp3", gain: 0.7 },
+  wrong: { url: "/sounds/wrong.mp3", gain: 0.8 },
+};
+const fileBuffers = new Map<Sfx, AudioBuffer>();
+const fileLoading = new Map<Sfx, Promise<void>>();
+
+function loadFileSfx(e: Env, name: Sfx) {
+  const file = FILE_SFX[name];
+  if (!file || fileBuffers.has(name) || fileLoading.has(name)) return;
+  const job = fetch(file.url)
+    .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error("sfx"))))
+    .then((bytes) => e.ctx.decodeAudioData(bytes))
+    .then((buf) => {
+      fileBuffers.set(name, buf);
+    })
+    .catch(() => {
+      fileLoading.delete(name); // 못 불러와도 합성 소리로 계속한다. 다음에 다시 시도한다
+    });
+  fileLoading.set(name, job);
+}
+
+function playFileSfx(e: Env, name: Sfx): boolean {
+  const buf = fileBuffers.get(name);
+  if (!buf) {
+    loadFileSfx(e, name);
+    return false;
+  }
+  const src = e.ctx.createBufferSource();
+  const amp = e.ctx.createGain();
+  src.buffer = buf;
+  amp.gain.value = FILE_SFX[name]?.gain ?? 1;
+  src.connect(amp);
+  amp.connect(e.out);
+  src.start();
+  return true;
+}
+
+/** 파일로 만든 효과음을 미리 불러 둔다. 화면을 처음 누를 때 한 번 부른다. */
+function preloadFileSfx() {
+  const e = getEnv();
+  if (!e) return;
+  for (const name of Object.keys(FILE_SFX) as Sfx[]) loadFileSfx(e, name);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", preloadFileSfx, { once: true, capture: true });
+}
+
 /** 효과음을 낸다. 꺼 두었거나 마이크가 듣는 중이거나 브라우저가 아직 소리를 허락하지 않았으면 조용히 넘어간다. */
 export function playSfx(name: Sfx) {
   if (typeof window === "undefined") return;
@@ -117,5 +168,80 @@ export function playSfx(name: Sfx) {
   if (e.ctx.state === "suspended") void e.ctx.resume();
   // 누르거나 건드린 적이 없어 소리가 막혀 있으면, 나중에 한꺼번에 울리지 않게 이번 소리는 건너뛴다
   if (e.ctx.state !== "running") return;
+  if (FILE_SFX[name] && playFileSfx(e, name)) return;
   RECIPES[name](e);
+}
+
+// 연필 소리(쪽지시험을 푸는 동안): 48초짜리 긁는 소리 파일을 이어 붙여 틀고, 끝나면 사그라들게 한다.
+// 파일 자체가 작아서 소리를 키워 준다(재서 3배쯤). 틀 때마다 다른 곳에서 시작해 똑같이 들리지 않게 한다.
+const PENCIL_URL = "/sounds/pencil.mp3";
+const PENCIL_GAIN = 3.2;
+const PENCIL_FADE = 0.25;
+
+let pencilBuffer: AudioBuffer | null = null;
+let pencilLoading: Promise<AudioBuffer | null> | null = null;
+let pencilPlaying: { src: AudioBufferSourceNode; amp: GainNode } | null = null;
+let pencilWanted = false;
+
+function loadPencil(e: Env): Promise<AudioBuffer | null> {
+  if (pencilBuffer) return Promise.resolve(pencilBuffer);
+  pencilLoading ??= fetch(PENCIL_URL)
+    .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error("pencil"))))
+    .then((bytes) => e.ctx.decodeAudioData(bytes))
+    .then((buf) => (pencilBuffer = buf))
+    .catch(() => {
+      pencilLoading = null; // 못 불러와도 수업은 그대로. 다음에 다시 시도한다
+      return null;
+    });
+  return pencilLoading;
+}
+
+/** 쪽지시험 화면이 열릴 때 미리 불러 둬서 첫 연필 소리가 늦지 않게 한다. */
+export function preloadPencil() {
+  const e = getEnv();
+  if (e) void loadPencil(e);
+}
+
+/** 연필 소리를 틀기 시작한다. 꺼 두었거나 소리가 막혀 있으면 조용히 넘어간다. */
+export function startPencil() {
+  if (typeof window === "undefined") return;
+  if (!settingLoaded) {
+    settingLoaded = true;
+    loadSoundSetting();
+  }
+  pencilWanted = true;
+  if (useSoundStore.getState().muted || micBusy || pencilPlaying) return;
+  const e = getEnv();
+  if (!e) return;
+  if (e.ctx.state === "suspended") void e.ctx.resume();
+  if (e.ctx.state !== "running") return;
+  void loadPencil(e).then((buf) => {
+    // 불러오는 사이에 멈춰야 하게 됐거나 이미 다른 곳에서 틀었다면 건너뛴다
+    if (!buf || !pencilWanted || pencilPlaying) return;
+    const src = e.ctx.createBufferSource();
+    const amp = e.ctx.createGain();
+    src.buffer = buf;
+    src.loop = true;
+    const now = e.ctx.currentTime;
+    amp.gain.setValueAtTime(0, now);
+    amp.gain.linearRampToValueAtTime(PENCIL_GAIN, now + PENCIL_FADE);
+    src.connect(amp);
+    amp.connect(e.out);
+    src.start(now, Math.random() * Math.max(0, buf.duration - 1));
+    pencilPlaying = { src, amp };
+  });
+}
+
+/** 연필 소리를 서서히 줄이며 멈춘다. */
+export function stopPencil() {
+  pencilWanted = false;
+  const cur = pencilPlaying;
+  if (!cur) return;
+  pencilPlaying = null;
+  const e = getEnv();
+  if (!e) return;
+  const now = e.ctx.currentTime;
+  cur.amp.gain.setValueAtTime(PENCIL_GAIN, now);
+  cur.amp.gain.linearRampToValueAtTime(0, now + PENCIL_FADE);
+  cur.src.stop(now + PENCIL_FADE + 0.05);
 }
