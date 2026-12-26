@@ -32,12 +32,13 @@ export const useQuizStore = create<QuizStoreState>((set, get) => ({
     const { quiz } = get();
     if (!quiz) return null;
     const hint = await api.requestHint(itemId, step);
-    const items = quiz.items.map((it) => {
+    const latest = get().quiz ?? quiz; // 기다리는 동안 다시 설명한 결과가 왔을 수 있다
+    const items = latest.items.map((it) => {
       if (it.itemId !== itemId) return it;
       const newHints = [...it.hints, { step: hint.step, text: hint.text }];
       return { ...it, hints: newHints, canHint: hint.hintsLeft > 0 };
     });
-    set({ quiz: { ...quiz, items } });
+    set({ quiz: { ...latest, items } });
     return hint;
   },
 

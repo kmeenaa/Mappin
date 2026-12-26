@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { copy } from "@/content/copy";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
@@ -14,7 +14,8 @@ type MicInputProps = {
   /** 아이가 이미 쓴 카드/상자/선의 말. 비슷한 소리를 이 목록으로만 바꾼다 (3-6). */
   wordHints: string[];
   voiceAllowed: boolean;
-  onConfirmed: (utterance: ConfirmedUtterance) => void;
+  /** 확인한 말을 보낸다. Promise를 돌려주면 끝날 때까지 입력을 막고, 실패하면 쓴 글을 되돌려 준다 */
+  onConfirmed: (utterance: ConfirmedUtterance) => void | Promise<void>;
   /** 아이가 말하거나 글을 쓰는 중이면 true (학생이 듣는 자세를 잡는 데 쓴다) */
   onComposeChange?: (composing: boolean) => void;
 };
@@ -23,6 +24,9 @@ type MicInputProps = {
 export function MicInput({ sessionId, wordHints, voiceAllowed, onConfirmed, onComposeChange }: MicInputProps) {
   const [mode, setMode] = useState<"choice" | "text">(isVoiceAvailable(voiceAllowed) ? "choice" : "text");
   const [textValue, setTextValue] = useState("");
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false); // 화면이 바뀌기 전에 연달아 누른 것도 막는다
+  const [sendFailed, setSendFailed] = useState(false);
   const voice = useVoiceInput({ sessionId, wordHints, voiceAllowed, onFallbackToText: () => setMode("text") });
   const { canUseVoice } = voice;
   const composing = voice.state === "listening" || textValue.length > 0;
@@ -31,16 +35,42 @@ export function MicInput({ sessionId, wordHints, voiceAllowed, onConfirmed, onCo
   }, [composing, onComposeChange]);
   useEffect(() => () => onComposeChange?.(false), [onComposeChange]);
 
+  // 답이 오는 데 몇 초 걸린다. 그동안 또 보내면 다시 설명할 기회가 한 번 더 줄어든다.
+  async function send(utterance: ConfirmedUtterance) {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    setSendFailed(false);
+    try {
+      await onConfirmed(utterance);
+    } catch {
+      setTextValue(utterance.confirmedText);
+      setMode("text");
+      setSendFailed(true);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
   function confirmVoice() {
-    onConfirmed(voice.confirm());
+    void send(voice.confirm());
     setMode(canUseVoice ? "choice" : "text");
   }
 
   function confirmText() {
     const trimmed = textValue.trim();
     if (!trimmed) return;
-    onConfirmed({ rawText: trimmed, correctedText: trimmed, confirmedText: trimmed, input: "text" });
+    void send({ rawText: trimmed, correctedText: trimmed, confirmedText: trimmed, input: "text" });
     setTextValue("");
+  }
+
+  if (sending) {
+    return (
+      <p role="status" className="text-ink-soft">
+        {copy.mic.sending}
+      </p>
+    );
   }
 
   if (voice.state === "permission") {
@@ -115,6 +145,7 @@ export function MicInput({ sessionId, wordHints, voiceAllowed, onConfirmed, onCo
   if (mode === "text") {
     return (
       <div className="flex flex-col gap-2">
+        {sendFailed ? <p className="text-coral-dark">{copy.mic.sendFailed}</p> : null}
         <textarea
           value={textValue}
           onChange={(event) => setTextValue(event.target.value)}

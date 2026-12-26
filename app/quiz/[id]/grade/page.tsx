@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import { useQuizStore } from "@/stores/quizStore";
-import { routeForQuiz } from "@/lib/rules/quizRoutes";
+import { nextReteachItem, routeForQuiz } from "@/lib/rules/quizRoutes";
 import { Button } from "@/components/ui/Button";
 import { QuizShell } from "@/components/quiz/QuizShell";
 import { QuizSheet, type SheetItemView } from "@/components/quiz/QuizSheet";
@@ -76,12 +76,12 @@ export default function QuizGradePage({ params }: { params: Promise<{ id: string
 
   if (!quiz) return null;
 
-  const wrongItems = quiz.items.filter((item) => item.result && item.result.state !== "correct");
+  const reteachItem = nextReteachItem(quiz);
   const allRevealed = revealedCount >= quiz.items.length;
 
   function handleNext() {
-    if (wrongItems.length > 0) {
-      router.push(`/quiz/${quizId}/reteach?item=${wrongItems[0].itemId}`);
+    if (reteachItem) {
+      router.push(`/quiz/${quizId}/reteach?item=${reteachItem.itemId}`);
     } else if (quiz!.followup) {
       router.push(`/quiz/${quizId}/reteach?mode=askback`);
     } else {
@@ -97,12 +97,12 @@ export default function QuizGradePage({ params }: { params: Promise<{ id: string
         role="status"
         className="absolute top-[690px] left-[76px] rounded-full bg-point px-3 py-1 text-[12px] text-ink"
       >
-        {wrongItems.length > 0 ? copy.quiz.gradingNotice : copy.quiz.gradingArrived}
+        {reteachItem ? copy.quiz.gradingNotice : copy.quiz.gradingArrived}
       </p>
 
       {allRevealed ? (
         <div className="absolute top-[688px] left-[815px]">
-          <Button onClick={handleNext}>{wrongItems.length > 0 ? copy.quiz.goReteach : copy.quiz.next}</Button>
+          <Button onClick={handleNext}>{reteachItem ? copy.quiz.goReteach : copy.quiz.next}</Button>
         </div>
       ) : null}
     </QuizShell>

@@ -722,6 +722,8 @@ export const copy = {
     failed: "소리를 알아듣지 못했어요",
     textPlaceholder: "여기에 설명을 써보세요",
     textConfirm: "다 썼어요",
+    sending: "생각하고 있어요",
+    sendFailed: "설명을 보내지 못했어요. 다시 보내 주세요",
   },
 
   // 대사창 안에서 말하거나 글로 쓸 때 (설명하기, 질문받기)
