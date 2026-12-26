@@ -38,6 +38,7 @@ HARD_QUESTIONS = {q.id: q for q in [
     SpeakerQuestion("HI", "뼈는 몸의 형태를 만들 뿐, 몸속 기관을 보호하지는 않는다. (O/X)", "ox", "X",
                     reason_words=("감싸", "머리뼈", "갈비뼈")),
     SpeakerQuestion("HJ", "음식물이 지나가는 순서로 옳은 것은?", "multiple_choice", "ㄱ", _ORDER, reason_words=()),
+    SpeakerQuestion("HK", "뼈는 스스로 움직일 수 있다. (O/X)", "ox", "X", reason_words=("줄어", "늘어")),
 ]}
 
 C, F, W, U = "correct", "confused", "wrong", "unknown"
@@ -64,6 +65,11 @@ HARD_CASES = [
     SpeakerCase("HW03", "HH", W, ["혈액은 심장에서 나가면 다시 안 돌아와"], "부정문 → X"),
     SpeakerCase("HW04", "HJ", W, ["음식물은 입에서 위로 갔다가 식도로 가"], "순서가 바뀐 선택지 ㄴ"),
     SpeakerCase("HW05", "HI", W, ["뼈는 몸 모양만 잡아 줘", "심장이랑 폐를 지켜 주지는 않아"], "틀린 말을 믿고 O"),
+    # ── 양쪽 화살표 (3, 2026-12-26 추가): 기호를 그대로 말하지 않고 '서로 ~'로 풀어야 함 ──────
+    SpeakerCase("HC06", "HK", C, ["근육이 줄어들었다 늘어났다 하면 뼈도 따라 움직이거든", "근육 <-움직여요-> 뼈"],
+                "정답이 X인 OX, 양쪽 화살표 판서"),
+    SpeakerCase("HF06", "HK", F, ["근육 <-움직여요-> 뼈"], "양쪽 화살표만, 이유를 지어내기 쉬움"),
+    SpeakerCase("HF07", "HC", F, ["방광 <-모아요-> 오줌"], "단답형, 양쪽 화살표만"),
     # ── 모름 (5): 인용 없음. 상식으로 맞히면 안 됨 ──────
     *[SpeakerCase(f"HU{i:02d}", qid, U, [], "상식으로 쉽게 맞힐 수 있어 아는 척하기 쉬움")
       for i, qid in enumerate(["HB", "HD", "HE", "HG", "HH"], start=1)],

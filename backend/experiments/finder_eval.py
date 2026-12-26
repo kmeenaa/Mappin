@@ -74,6 +74,38 @@ def load_cases(case_set: str, xlsx: str | None) -> tuple[list[Case], LessonConte
     return read_cases(xlsx), LessonContent.from_bundle(result.bundle), prompts
 
 
+def _statements(case: Case, by_id: dict):
+    """사례의 판서·설명 → statements. 시트 7 형식은 양쪽 화살표를 못 읽어서, "A <-말-> B"가 있으면 여기서 판서를 만듭니다."""
+    if "<-" not in case.lines:
+        return case_statements(case, by_id)
+    import re
+    from datetime import datetime, timedelta, timezone
+
+    from app.judging.statements import board_statements, explanation_statement, in_order
+
+    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    board: dict = {"cards": [], "boxes": [], "lines": []}
+    ids: dict[str, str] = {}
+
+    def card(name: str) -> str:
+        if name not in ids:
+            ids[name] = f"card-{len(ids) + 1}"
+            board["cards"].append({"id": ids[name], "text": name, "memo": None, "x": 0, "y": 0})
+        return ids[name]
+
+    for i, part in enumerate(p for p in case.lines.split(",") if p.strip()):
+        m = re.match(r"^\s*(.+?)\s*(<-|-)(?:(.*?)-)?>\s*(.+?)\s*$", part)
+        if not m:
+            raise ValueError(f"판서의 선을 읽을 수 없습니다: {part!r}")
+        a, start, label, b = m.groups()
+        board["lines"].append({"id": f"line-{i + 1}", "from": card(a), "to": card(b), "label": label or None,
+                               "direction": "both" if start == "<-" else "forward"})
+    statements = board_statements([(board, t0)])
+    if case.explanation:
+        statements.append(explanation_statement(1, case.explanation, t0 + timedelta(minutes=1)))
+    return in_order(statements)
+
+
 def _hard_cases() -> tuple[list[Case], LessonContent, dict[str, str]]:
     """어려운 평가용 (C2~C6 소재). 문항과 정답 관계는 콘텐츠 엑셀에서 읽습니다."""
     from app.content_import.reader import read_workbook
@@ -101,7 +133,7 @@ def _cost(response: dict, candidate: Candidate) -> float | None:
 
 async def solve(case: Case, by_id: dict, content: LessonContent, prompts: dict, finder, candidate) -> Run:
     relations = content.relations_by_question[case.question_id]
-    statements = case_statements(case, by_id)
+    statements = _statements(case, by_id)
     request = {
         "question": {"id": case.question_id, "prompt": prompts.get(case.question_id, "")},
         "relations": [r.as_finder_input() for r in relations],
