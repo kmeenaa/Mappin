@@ -218,7 +218,9 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
             {isWrong && !canReExplain && item.result ? (
               <div className="w-full rounded-[14px] border-2 border-leaf bg-paper p-4">
                 {item.result.correctAnswer ? (
-                  <p className="font-display text-[20px] text-ink">{copy.quiz.reteach.correctAnswer(item.result.correctAnswer)}</p>
+                  <p className="font-display text-[20px] text-ink">
+                    {copy.quiz.reteach.correctAnswer(item.result.correctAnswer, item.choices?.[item.result.correctAnswer])}
+                  </p>
                 ) : null}
                 {item.result.answerReason ? <p className="mt-1 text-[15px] text-ink-soft">{item.result.answerReason}</p> : null}
               </div>

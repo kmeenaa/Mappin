@@ -98,12 +98,6 @@ export function toSession(
   };
 }
 
-// 객관식 정답은 번호("1")로 온다. 아이에게는 번호가 아니라 보기 글을 보여준다.
-function correctAnswerText({ choices, result }: BackendQuizItem): string | null {
-  const answer = result.correct_answer;
-  return answer === null ? null : (choices?.[answer] ?? answer);
-}
-
 export function toQuizItem(item: BackendQuizItem): QuizItem {
   const { result } = item;
   return {
@@ -123,7 +117,7 @@ export function toQuizItem(item: BackendQuizItem): QuizItem {
       aiLine: result.ai_line,
       canReExplain: result.can_re_explain,
       reExplainsLeft: result.re_explains_left,
-      correctAnswer: correctAnswerText(item),
+      correctAnswer: result.correct_answer,
       answerReason: result.answer_reason,
     },
     hints: item.hints,

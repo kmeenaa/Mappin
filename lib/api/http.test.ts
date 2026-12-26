@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "@/content/copy";
 import { httpApi as api } from "@/lib/api/http";
 import type { Board, Utterance } from "@/lib/types";
 
@@ -259,7 +260,7 @@ describe("httpApi", () => {
     expect(quiz.items[0]).toMatchObject({ itemId: "41", choices: undefined, result: { state: "unknown", reExplainsLeft: 2 } });
   });
 
-  it("객관식 정답은 번호가 아니라 보기 글로, 나머지 정답은 그대로 보여준다", async () => {
+  it("객관식 정답은 번호와 보기 글을 함께, 나머지 정답은 그대로 보여준다", async () => {
     const item = (item_id: number, qtype: string, choices: object | null, correct_answer: string | null) => ({
       item_id,
       position: 1,
@@ -296,7 +297,11 @@ describe("httpApi", () => {
       ],
     };
     const { items } = await api.getQuiz("31");
-    expect(items.map((i) => i.result?.correctAnswer)).toEqual(["줄어든다", null, "X"]);
+    const shown = items.map(({ result, choices }) => {
+      const answer = result?.correctAnswer;
+      return answer ? copy.quiz.reteach.correctAnswer(answer, choices?.[answer]) : null;
+    });
+    expect(shown).toEqual(["정답: 1번 줄어든다", null, "정답: X"]);
     expect(items[0].aiAnswer).toBe("2"); // 화면이 보기에서 고른 번호를 표시하는 데 쓴다
   });
 
