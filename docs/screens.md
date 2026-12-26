@@ -1036,7 +1036,7 @@ export type FriendRequest = {
 
 export type HomeTask =
   | { kind: 'practice' }
-  | { kind: 'resume'; target: 'session' | 'quiz'; id: string; title: string }
+  | { kind: 'resume'; target: 'session' | 'quiz' | 'check'; id: string; title: string }
   | { kind: 'plan' }
   | { kind: 'missedQuiz'; quizId: string; title: string }
   | { kind: 'quiz'; quizId: string; title: string }

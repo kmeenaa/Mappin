@@ -48,6 +48,16 @@ describe("computeHomeTask (B0의 여덟 상황)", () => {
     expect(task).toEqual({ kind: "resume", target: "session", id: "s1", title: "1차시" });
   });
 
+  it("수업 직후의 확인 문제는 쪽지시험이 아니라 확인 문제 화면으로 이어 간다", () => {
+    const task = computeHomeTask({
+      sessions: [baseSession({ finishedAt: "2026-12-26T09:00:00.000Z" })],
+      quizzes: [baseQuiz({ kind: "basic", roundNo: 0, status: "scheduled" })],
+      lessons: [lesson],
+      weekPlan: plannedWeek,
+    });
+    expect(task).toEqual({ kind: "resume", target: "check", id: "s1", title: "1차시" });
+  });
+
   it("1. 하던 쪽지시험이 있으면 이어서 하기", () => {
     const task = computeHomeTask({ sessions: [], quizzes: [baseQuiz({ status: "in_progress" })], lessons: [lesson], weekPlan: plannedWeek });
     expect(task).toEqual({ kind: "resume", target: "quiz", id: "q1", title: "1차시" });

@@ -63,9 +63,9 @@ function taskSubtitle(task: HomeTask): string | null {
 function taskRoute(task: HomeTask): string | null {
   switch (task.kind) {
     case "resume":
-      return task.target === "session"
-        ? `/session/${task.id}/keywords`
-        : `/quiz/${task.id}`;
+      if (task.target === "session") return `/session/${task.id}/keywords`;
+      if (task.target === "check") return `/session/${task.id}/check`;
+      return `/quiz/${task.id}`;
     case "practice":
       return "/tutorial";
     case "plan":

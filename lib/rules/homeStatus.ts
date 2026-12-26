@@ -23,7 +23,14 @@ export function computeHomeTasks(input: HomeInput): HomeTask[] {
     tasks.push({ kind: "resume", target: "session", id: inProgressSession.id, title: lesson?.title ?? "" });
   }
 
-  const inProgressQuiz = quizzes.find((q) => q.status === "in_progress");
+  // 수업 직후의 확인 문제(기본 문제)는 쪽지시험이 아니다. 아직 끝내지 않았으면 확인 문제 화면으로 이어 간다.
+  const pendingCheck = quizzes.find((q) => q.kind === "basic" && q.status !== "done");
+  if (pendingCheck) {
+    const lesson = lessons.find((l) => l.id === pendingCheck.lessonId);
+    tasks.push({ kind: "resume", target: "check", id: pendingCheck.sessionId, title: lesson?.title ?? "" });
+  }
+
+  const inProgressQuiz = quizzes.find((q) => q.kind === "quiz" && q.status === "in_progress");
   if (inProgressQuiz) {
     const lesson = lessons.find((l) => l.id === inProgressQuiz.lessonId);
     tasks.push({ kind: "resume", target: "quiz", id: inProgressQuiz.id, title: lesson?.title ?? "" });
@@ -37,7 +44,7 @@ export function computeHomeTasks(input: HomeInput): HomeTask[] {
     tasks.push({ kind: "plan" });
   }
 
-  const todaysQuiz = quizzes.find((q) => q.status === "scheduled");
+  const todaysQuiz = quizzes.find((q) => q.kind === "quiz" && q.status === "scheduled");
   if (todaysQuiz) {
     const lesson = lessons.find((l) => l.id === todaysQuiz.lessonId);
     tasks.push({ kind: "quiz", quizId: todaysQuiz.id, title: lesson?.title ?? "" });
@@ -51,7 +58,7 @@ export function computeHomeTasks(input: HomeInput): HomeTask[] {
 
   if (tasks.length > 0) return tasks.slice(0, MAX_HOME_TASKS);
 
-  const anyUnresolvedQuiz = quizzes.some((q) => q.status === "scheduled");
+  const anyUnresolvedQuiz = quizzes.some((q) => q.kind === "quiz" && q.status === "scheduled");
   const anyUnfinishedSession = sessions.some((s) => s.finishedAt === null);
   if (!anyUnresolvedQuiz && !anyUnfinishedSession && sessions.length > 0) {
     return [{ kind: "finished" }];
