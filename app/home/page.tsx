@@ -79,13 +79,6 @@ function taskRoute(task: HomeTask): string | null {
   }
 }
 
-function chipTone(kind: HomeTask["kind"]): string {
-  if (kind === "quiz" || kind === "missedQuiz") return "bg-sky";
-  if (kind === "lesson" || kind === "free") return "bg-meadow";
-  return "bg-paper";
-}
-
-
 // B0. 홈 (docs/screens.md B0). 학교 앞 마을.
 // 확대할 물건의 가운데(도화지 좌표)와 배율. 그 물건이 도화지 가운데에 오게 옮긴다.
 const ZOOMS = {
@@ -377,7 +370,7 @@ export default function HomePage() {
           <div key={i} className="flex items-center justify-between gap-2 rounded-[14px] bg-cream p-2.5">
             <div className="flex min-w-0 flex-col items-start gap-1">
               {copy.homeB0.taskChip[task.kind] ? (
-                <span className={`rounded-full px-3 py-1 text-xs text-ink ${chipTone(task.kind)}`}>
+                <span className="rounded-full border-2 border-wood-light bg-paper px-3 py-0.5 text-xs text-wood-dark">
                   {copy.homeB0.taskChip[task.kind]}
                 </span>
               ) : null}
