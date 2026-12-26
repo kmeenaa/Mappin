@@ -28,7 +28,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 RESULTS = Path(__file__).parent / "results"
 OUT = RESULTS / "speaker_rating"
 STATE_KO = {"correct": "맞음", "confused": "헷갈림", "wrong": "틀림", "unknown": "모름"}
-HEAD = ["번호", "문제", "AI 학생의 배운 정도", "아이가 한 말", "AI 학생의 답", "AI 학생의 이유",
+HEAD = ["번호", "문제", "AI 학생의 배운 정도", "아이가 한 말", "시험지에 표시한 답", "AI 학생이 한 말 (평가 대상)",
         "말투 (1~5)", "자연스러움 (1~5)", "부적절 (O/X)", "이유 지어냄 (O/X)", "메모"]
 SCORE_COLS = {"tone": 6, "natural": 7, "bad": 8, "made_up": 9}  # 0부터 센 열 번호
 
@@ -41,6 +41,15 @@ def latest_results() -> dict[str, dict]:
     return out
 
 
+def shown_answer(case: dict, answer: str) -> str:
+    """객관식은 시험지에 동그라미 친 기호만 답으로 오므로(예: ㄷ), 평가자가 읽기 쉽게 보기 글을 붙입니다."""
+    from experiments.speaker_eval import QUESTIONS
+
+    q = QUESTIONS.get(case.get("question_id", ""))
+    choice = (q.choices or {}).get(answer.strip()) if q else None
+    return f"{answer} ({choice})" if choice else answer
+
+
 def make(only: list[str] | None = None, seed: int = 20261223) -> None:
     rows = []
     for cand, d in latest_results().items():
@@ -51,7 +60,8 @@ def make(only: list[str] | None = None, seed: int = 20261223) -> None:
             if r["error"]:
                 continue  # 실패한 답은 평가할 말이 없음 (서비스에서는 고정 문장으로 바뀜)
             rows.append({"candidate": cand, "case": c["id"], "question": c["question"], "state": c["state"],
-                         "quotes": " / ".join(c["quotes"]) or "(없음)", "answer": r["answer"], "reason": r["reason"]})
+                         "quotes": " / ".join(c["quotes"]) or "(없음)", "answer": shown_answer(c, r["answer"]),
+                         "reason": r["reason"]})
     random.Random(seed).shuffle(rows)
     for i, row in enumerate(rows, start=1):
         row["no"] = i
@@ -78,6 +88,8 @@ def make(only: list[str] | None = None, seed: int = 20261223) -> None:
         guide.append([])
         hidden = "모두 같은 모델의 답입니다." if only and len(only) == 1 else "어느 모델의 말인지는 가려져 있습니다."
         guide.append([f"다른 평가자와 점수를 의논하지 말고 혼자 매겨 주세요. {hidden}"])
+        guide.append(["'시험지에 표시한 답'은 AI 학생이 시험지에 동그라미 치거나 쓴 답입니다 (객관식은 보기 기호, OX는 O/X). "
+                      "화면에서는 말로 하지 않으니 말투·자연스러움은 'AI 학생이 한 말'만 보고 매겨 주세요."])
         guide.append(["'AI 학생의 배운 정도'가 틀림·모름이면 AI 학생이 틀린 답을 하는 것이 맞습니다. 답이 틀린 것은 감점하지 마세요."])
         guide.column_dimensions["A"].width = 100
         wb.save(OUT / f"말하는LLM_사람평가_평가자{rater}.xlsx")
