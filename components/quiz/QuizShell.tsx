@@ -25,7 +25,7 @@ export function QuizShell({ currentStep, onExit, children }: QuizShellProps) {
         {copy.sessionShell.exit}
       </button>
       <ol
-        className="absolute right-4 top-4 z-30 flex items-center gap-1.5 rounded-full border-2 border-wood-light bg-paper px-3.5 py-2 shadow-[0_4px_10px_rgba(74,51,38,0.15)]"
+        className="absolute right-5 top-4 z-30 flex items-center gap-1.5 rounded-full border-2 border-wood-light bg-paper px-3.5 py-2 shadow-[0_4px_10px_rgba(74,51,38,0.15)]"
         aria-label={copy.quiz.stepsLabel}
       >
         {copy.quiz.steps.map((label, index) => (

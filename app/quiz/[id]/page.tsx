@@ -4,7 +4,11 @@ import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
-import { Icon } from "@/components/ui/Icon";
+import { Stage } from "@/components/ui/Stage";
+import { StageBackdrop } from "@/components/ui/StageBackdrop";
+import { QuizShell } from "@/components/quiz/QuizShell";
+import { StudentWave } from "@/components/world/StudentWave";
+import { splitLessonTitle } from "@/lib/rules/lessonTitle";
 import type { LessonPublic } from "@/lib/types";
 import { useQuizStore } from "@/stores/quizStore";
 import { routeForQuiz } from "@/lib/rules/quizRoutes";
@@ -45,9 +49,9 @@ export default function QuizStartPage({ params }: { params: Promise<{ id: string
 
   if (!quiz || quiz.status !== "scheduled") {
     return (
-      <div className="flex h-dvh items-center justify-center text-ink-soft">
-        <p>불러오는 중</p>
-      </div>
+      <Stage>
+        <StageBackdrop variant="pattern" />
+      </Stage>
     );
   }
 
@@ -67,49 +71,24 @@ export default function QuizStartPage({ params }: { params: Promise<{ id: string
   }
 
   const isOverdue = quiz.dueDate < new Date().toISOString().slice(0, 10);
+  const { order, name } = splitLessonTitle(lesson?.title ?? "");
 
   return (
-    <div className="flex h-dvh flex-col items-center justify-center gap-6 bg-sky/20 p-6 text-center">
-      {/* 상단 단계 알약 */}
-      <div className="absolute left-0 right-0 top-0 z-10 flex items-center justify-between px-4 py-3">
-        <button
-          type="button"
-          onClick={() => router.push("/home")}
-          className="rounded-full border border-wood-light bg-paper/90 px-4 py-2 text-sm text-ink shadow-sm backdrop-blur"
-        >
-          <Icon name="arrow-left" className="mr-1" />
-          {copy.sessionShell.exit}
-        </button>
-        <ol className="flex items-center gap-1 rounded-full bg-paper/80 px-2 py-1 shadow-sm backdrop-blur">
-          {["시험 중", "채점 결과", "다시 설명", "마무리"].map((label, i) => (
-            <li
-              key={label}
-              className={`rounded-full px-3 py-1 text-sm ${i === 0 ? "bg-board font-medium text-chalk" : "text-ink-soft/50"}`}
-            >
-              {label}
-            </li>
-          ))}
-        </ol>
-        <span />
-      </div>
-
+    <QuizShell currentStep={0} onExit={() => router.push("/home")}>
       {/* 시험지 표지 */}
-      <div className="flex flex-col items-center gap-4 rounded-2xl border border-cream bg-paper p-8 shadow-lg">
-        <p className="text-sm text-ink-soft">
-          쪽지시험 · {lesson?.title ?? ""} · {copy.quiz.roundLabel(quiz.roundNo)}
+      <main className="absolute top-[88px] left-[162px] flex h-[600px] w-[700px] flex-col items-center justify-center rounded-[28px] border-2 border-wood-light bg-paper pb-4 shadow-[0px_14px_28px_0px_#4a332642]">
+        <p className="text-[16px] text-ink-soft">
+          {lesson ? copy.quiz.sheetTitle(order, name, copy.quiz.roundLabel(quiz.roundNo)) : ""}
         </p>
-
-        {/* 학생 placeholder */}
-        <div className="flex h-32 w-24 items-center justify-center rounded-2xl bg-wood-light/60 shadow-inner">
-          <span className="text-4xl" aria-hidden>🐻</span>
+        <div className="relative mt-3 h-[260px] w-[260px]">
+          <StudentWave size={{ width: 260, height: 260 }} fallback={null} />
         </div>
-
-        <p className="text-lg text-ink">시험 준비 완료!</p>
+        <h1 className="mt-2 font-display text-[36px] leading-tight text-ink">{copy.quiz.ready}</h1>
 
         {isOverdue ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl bg-cream/60 p-4">
-            <p className="text-ink">{copy.quiz.missedBanner}</p>
-            <div className="flex gap-2">
+          <div className="mt-6 flex flex-col items-center gap-4 rounded-[18px] bg-cream px-8 py-5">
+            <p className="text-[18px] text-ink">{copy.quiz.missedBanner}</p>
+            <div className="flex gap-3">
               <Button onClick={handleStart}>{copy.quiz.solveNow}</Button>
               <Button variant="secondary" onClick={handlePostpone}>
                 {copy.quiz.postpone}
@@ -120,9 +99,11 @@ export default function QuizStartPage({ params }: { params: Promise<{ id: string
             </div>
           </div>
         ) : (
-          <Button onClick={handleStart}>{copy.quiz.start}</Button>
+          <Button className="mt-8" onClick={handleStart}>
+            {copy.quiz.start}
+          </Button>
         )}
-      </div>
-    </div>
+      </main>
+    </QuizShell>
   );
 }

@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Stage } from "@/components/ui/Stage";
 import { StageBackdrop } from "@/components/ui/StageBackdrop";
 import { StudentWave } from "@/components/world/StudentWave";
+import { playSfx } from "@/lib/sound/sfx";
 
 // C6. 수업 마무리 (docs/screens.md C6, Figma 7:272)
 export default function SessionDonePage({ params }: { params: Promise<{ id: string }> }) {
@@ -32,6 +33,12 @@ export default function SessionDonePage({ params }: { params: Promise<{ id: stri
       cancelled = true;
     };
   }, [sessionId]);
+
+  // 새싹이 돋아난 순간
+  const finished = result !== null;
+  useEffect(() => {
+    if (finished) playSfx("grow");
+  }, [finished]);
 
   if (!result) {
     return (

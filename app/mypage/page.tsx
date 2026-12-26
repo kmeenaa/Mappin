@@ -18,6 +18,8 @@ import { StageBackdrop } from "@/components/ui/StageBackdrop";
 import { BackPill } from "@/components/ui/BackPill";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { loadSoundSetting, useSoundStore } from "@/stores/soundStore";
+import { playSfx } from "@/lib/sound/sfx";
 
 // B8. 마이페이지 (docs/screens.md B8, Figma 33:1231). 프로토타입 범위: 닉네임 변경만.
 // 친구 버튼은 친구 화면(B6)을 만드는 구현 순서 8에서 함께 붙인다.
@@ -30,6 +32,11 @@ export default function MyPage() {
   const [submitted, setSubmitted] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  const muted = useSoundStore((state) => state.muted);
+
+  useEffect(() => {
+    loadSoundSetting();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,7 +97,12 @@ export default function MyPage() {
       <StageBackdrop variant="flowers" />
       <BackPill label={copy.mypage.back} onClick={() => router.push("/home")} />
       <main className="absolute top-[40px] left-[262px] flex w-[500px] flex-col items-center gap-3 rounded-[28px] border-2 border-wood-light bg-paper p-7 shadow-[0px_14px_28px_0px_#4a332642]">
-        <TeacherFace url={TEACHER_MODEL_URL[child.teacher]} size={120} framing="bust" fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />} />
+        <TeacherFace
+          url={TEACHER_MODEL_URL[child.teacher]}
+          size={120}
+          framing="bust"
+          fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />}
+        />
         <h1 className="font-display text-[30px] text-ink">{copy.mypage.title(child.nickname)}</h1>
         <span className="rounded-full bg-cream px-2.5 py-[3px] text-xs text-ink-soft">{copy.mypage.gradeChip}</span>
 
@@ -108,7 +120,10 @@ export default function MyPage() {
           />
           {child.student ? (
             <div className="flex w-full items-center gap-4 rounded-[18px] bg-cream p-3">
-              <div className="relative h-[110px] w-[110px] shrink-0" aria-label={STUDENT_ANIMAL_INFO[child.student.animal].label}>
+              <div
+                className="relative h-[110px] w-[110px] shrink-0"
+                aria-label={STUDENT_ANIMAL_INFO[child.student.animal].label}
+              >
                 <StudentWave size={{ width: 110, height: 110 }} fallback={null} />
               </div>
               <div className="flex-1">
@@ -126,32 +141,61 @@ export default function MyPage() {
               </div>
             </div>
           ) : null}
-          <div className="flex items-center justify-end gap-3">
-            {failed ? (
-              <span role="alert" className="text-sm text-ink">
-                {copy.mypage.saveFailed}
-              </span>
-            ) : null}
-            {saved ? (
-              <span role="status" className="text-sm text-leaf-dark">
-                {copy.mypage.saved}
-              </span>
-            ) : null}
-            <Button disabled={saving} onClick={handleSave}>
-              {copy.mypage.save}
-            </Button>
-          </div>
+          {failed || saved ? (
+            <div className="flex justify-end">
+              {failed ? (
+                <span role="alert" className="text-sm text-ink">
+                  {copy.mypage.saveFailed}
+                </span>
+              ) : (
+                <span role="status" className="text-sm text-leaf-dark">
+                  {copy.mypage.saved}
+                </span>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex w-full items-center justify-between rounded-[18px] bg-cream px-4 py-3">
+          <span id="sound-label" className="text-[15px] text-ink">
+            {copy.mypage.soundLabel}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!muted}
+            aria-labelledby="sound-label"
+            onClick={() => {
+              useSoundStore.getState().setMuted(!muted);
+              if (muted) playSfx("click"); // 켜질 때 한 번 들려 준다
+            }}
+            className={`relative h-8 w-14 shrink-0 rounded-full border-2 transition-colors ${
+              muted ? "border-wood-light bg-paper" : "border-leaf-dark bg-leaf-dark"
+            }`}
+          >
+            <span
+              aria-hidden
+              className={`absolute top-0.5 h-6 w-6 rounded-full shadow transition-all ${
+                muted ? "left-0.5 bg-wood-light" : "left-[26px] bg-paper"
+              }`}
+            />
+          </button>
         </div>
 
         <div className="h-0.5 w-full bg-wood-light" />
-        <div className="flex gap-2.5">
-          <Button variant="secondary" onClick={() => router.push("/boards")}>
-            <Icon name="notebook" className="mr-2" />
-            {copy.mypage.pastBoards}
-          </Button>
-          <Button variant="secondary" onClick={() => router.push("/letters")}>
-            <Icon name="mail" className="mr-2" />
-            {copy.mypage.letters}
+        <div className="flex w-full items-center justify-between gap-2.5">
+          <div className="flex gap-2.5">
+            <Button variant="secondary" onClick={() => router.push("/boards")}>
+              <Icon name="notebook" className="mr-2" />
+              {copy.mypage.pastBoards}
+            </Button>
+            <Button variant="secondary" onClick={() => router.push("/letters")}>
+              <Icon name="mail" className="mr-2" />
+              {copy.mypage.letters}
+            </Button>
+          </div>
+          <Button disabled={saving} onClick={handleSave}>
+            {copy.mypage.save}
           </Button>
         </div>
       </main>

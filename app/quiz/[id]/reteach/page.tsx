@@ -120,6 +120,8 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
   }
 
   // 일반 다시 설명 모드
+  // 판서를 고치고 나면 이 문제의 다시 설명으로 돌아오도록 알려 준다.
+  const boardEditHref = `/session/${quiz.sessionId}/board?quiz=${quizId}${itemIdParam ? `&item=${itemIdParam}` : ""}`;
   const item = quiz.items.find((i) => i.itemId === itemIdParam);
   const itemNumber = item ? quiz.items.indexOf(item) + 1 : 0;
   const isWrong = Boolean(item?.result && item.result.state !== "correct");
@@ -214,7 +216,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
                     <Button
                       variant="secondary"
                       className="h-[59px]"
-                      onClick={() => router.push(`/session/${quiz.sessionId}/board`)}
+                      onClick={() => router.push(boardEditHref)}
                     >
                       <Icon name="crayon" className="mr-2" />
                       {copy.quiz.editBoard}
@@ -238,7 +240,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
                       <Button
                         variant="secondary"
                         className="h-[59px]"
-                        onClick={() => router.push(`/session/${quiz.sessionId}/board`)}
+                        onClick={() => router.push(boardEditHref)}
                       >
                         <Icon name="crayon" className="mr-2" />
                         {copy.quiz.editBoard}
@@ -269,7 +271,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
           <>
             {/* 다시 설명해서 맞았다면, 가르친 판서도 고칠 수 있게 판서로 돌아가는 길을 연다 */}
             {reExplainedCorrect ? (
-              <Button variant="secondary" onClick={() => router.push(`/session/${quiz.sessionId}/board`)}>
+              <Button variant="secondary" onClick={() => router.push(boardEditHref)}>
                 <Icon name="crayon" className="mr-2" />
                 {copy.quiz.editBoard}
               </Button>

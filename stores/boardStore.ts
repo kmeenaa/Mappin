@@ -8,6 +8,7 @@ export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 const MAX_UNDO = 80; // 되돌리기는 80번까지 기억한다 (docs/screens.md C2).
 const SAVE_DEBOUNCE_MS = 1000; // 마지막 동작 1초 뒤 저장한다 (8-3).
+const NOTE_SAVE_DEBOUNCE_MS = 1500; // 노트에서 카드를 쓰다가 1.5초 쉬면 저장한다 (C1 수업 준비 바).
 
 function emptyBoard(): Board {
   return { cards: [], boxes: [], lines: [] };
@@ -55,28 +56,43 @@ type BoardStoreState = {
   redo: () => void;
   pressGuide: () => string;
   goToStep: (step: LessonStep) => Promise<void>;
+  /** 저장이 실패했을 때 다시 보낸다 */
+  retrySave: () => Promise<void>;
 };
 
-function scheduleSave(sessionId: string | null, board: Board, set: (partial: Partial<BoardStoreState>) => void) {
+type StoreSetter = (partial: Partial<BoardStoreState>) => void;
+
+// 서버로 보내는 판서. 칠판에 놓지 않은 노트와 서랍의 카드도 `placed: false`로 함께 보낸다 (수업 준비 바가 센다).
+function toPayload(board: Board, unplacedCards: Card[]): Board {
+  return {
+    ...board,
+    cards: [
+      ...board.cards.map((card) => ({ ...card, placed: true })),
+      ...unplacedCards.map((card) => ({ ...card, placed: false })),
+    ],
+  };
+}
+
+function scheduleSave(sessionId: string | null, read: () => Board, set: StoreSetter, delay = SAVE_DEBOUNCE_MS) {
   if (!sessionId) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     set({ saveStatus: "saving" });
     try {
-      const result = await api.saveBoard(sessionId, board);
+      const result = await api.saveBoard(sessionId, read());
       set({ coverage: result.coverage, saveStatus: "saved" });
     } catch {
       set({ saveStatus: "error" });
     }
-  }, SAVE_DEBOUNCE_MS);
+  }, delay);
 }
 
-async function saveNow(sessionId: string | null, board: Board, set: (partial: Partial<BoardStoreState>) => void) {
+async function saveNow(sessionId: string | null, read: () => Board, set: StoreSetter) {
   if (!sessionId) return;
   if (saveTimer) clearTimeout(saveTimer);
   set({ saveStatus: "saving" });
   try {
-    const result = await api.saveBoard(sessionId, board);
+    const result = await api.saveBoard(sessionId, read());
     set({ coverage: result.coverage, saveStatus: "saved" });
   } catch {
     set({ saveStatus: "error" });
@@ -84,11 +100,19 @@ async function saveNow(sessionId: string | null, board: Board, set: (partial: Pa
 }
 
 export const useBoardStore = create<BoardStoreState>((set, get) => {
+  // 저장하는 순간의 판서와 노트 카드를 읽는다
+  const payload = () => toPayload(get().board, get().unplacedCards);
+
   function pushHistoryAndSet(nextBoard: Board) {
     const { past, board, sessionId } = get();
     const nextPast = [...past, { ...board, cards: cloneBoard(board) }].slice(-MAX_UNDO);
     set({ board: nextBoard, past: nextPast, future: [] });
-    scheduleSave(sessionId, nextBoard, set);
+    scheduleSave(sessionId, payload, set);
+  }
+
+  // 노트나 서랍에 있는 카드를 바꿨을 때. 입력이 1.5초 멈추면 저장한다.
+  function saveNoteCards() {
+    scheduleSave(get().sessionId, payload, set, NOTE_SAVE_DEBOUNCE_MS);
   }
 
   return {
@@ -108,11 +132,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     hydrate(session) {
       // 같은 수업을 다시 불러올 때는 아직 판서에 놓지 않은 카드를 지우지 않는다(노트에서 쓴 카드가 판서로 이어져야 한다).
-      const keepUnplaced = get().sessionId === session.id ? get().unplacedCards : [];
+      // 서버가 돌려준 카드 중 `placed: false`는 노트와 서랍의 카드라서 칠판에서 떼어 둔다.
+      const fromServer = session.board.cards.filter((card) => card.placed === false);
+      const keepUnplaced = get().sessionId === session.id ? get().unplacedCards : fromServer;
       set({
         sessionId: session.id,
         step: session.step,
-        board: session.board,
+        board: { ...session.board, cards: session.board.cards.filter((card) => card.placed !== false) },
         coverage: session.coverage ?? null,
         unplacedCards: keepUnplaced,
         mode: "move",
@@ -131,6 +157,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       if (!trimmed) return;
       const card: Card = { id: crypto.randomUUID(), text: trimmed, memo: null, x: 0, y: 0 };
       set((state) => ({ unplacedCards: [...state.unplacedCards, card] }));
+      saveNoteCards();
     },
 
     updateCardText(cardId, text) {
@@ -139,6 +166,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       const { board, unplacedCards } = get();
       if (unplacedCards.some((card) => card.id === cardId)) {
         set({ unplacedCards: unplacedCards.map((card) => (card.id === cardId ? { ...card, text: trimmed } : card)) });
+        saveNoteCards();
         return;
       }
       pushHistoryAndSet({
@@ -151,6 +179,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       const { board, unplacedCards } = get();
       if (unplacedCards.some((card) => card.id === cardId)) {
         set({ unplacedCards: unplacedCards.map((card) => (card.id === cardId ? { ...card, memo } : card)) });
+        saveNoteCards();
         return;
       }
       pushHistoryAndSet({
@@ -163,6 +192,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       const { board, unplacedCards } = get();
       if (unplacedCards.some((card) => card.id === cardId)) {
         set({ unplacedCards: unplacedCards.filter((card) => card.id !== cardId) });
+        saveNoteCards();
         return;
       }
       pushHistoryAndSet({
@@ -301,7 +331,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       if (past.length === 0) return;
       const previous = past[past.length - 1];
       set({ board: previous, past: past.slice(0, -1), future: [...future, { ...board, cards: cloneBoard(board) }] });
-      scheduleSave(sessionId, previous, set);
+      scheduleSave(sessionId, payload, set);
     },
 
     // 되돌린 것을 다시 한다. 새로 고치면 다시 할 것은 사라진다.
@@ -310,7 +340,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       if (future.length === 0) return;
       const next = future[future.length - 1];
       set({ board: next, past: [...past, { ...board, cards: cloneBoard(board) }], future: future.slice(0, -1) });
-      scheduleSave(sessionId, next, set);
+      scheduleSave(sessionId, payload, set);
     },
 
     // 아이가 교장선생님을 누를 때만 말한다. 같은 상황에서 다시 누르면 한 단계씩 구체적으로 바뀐다 (PRD 3-2, 3-9).
@@ -323,11 +353,15 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     async goToStep(step) {
-      const { sessionId, board } = get();
+      const { sessionId } = get();
       if (!sessionId) return;
-      await saveNow(sessionId, board, set);
+      await saveNow(sessionId, payload, set);
       await api.setSessionStep(sessionId, step);
       set({ step });
+    },
+
+    async retrySave() {
+      await saveNow(get().sessionId, payload, set);
     },
   };
 });

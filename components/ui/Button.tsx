@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from "react";
+import { playSfx } from "@/lib/sound/sfx";
 
 type ButtonVariant = "primary" | "secondary" | "soft";
 
@@ -21,6 +22,7 @@ export function Button({
   className = "",
   disabled,
   children,
+  onClick,
   ...props
 }: ButtonProps) {
   return (
@@ -33,6 +35,10 @@ export function Button({
           fullWidth ? "w-full" : ""
         } ${variantClass[variant]} ${className}`}
         {...props}
+        onClick={(event) => {
+          playSfx("click");
+          onClick?.(event);
+        }}
       >
         {children}
       </button>

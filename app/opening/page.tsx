@@ -21,6 +21,7 @@ const BEATS: Beat[] = [
   { scene: 3, line: 0 },
   { scene: 3, line: 1 },
   { scene: 4, line: 0 },
+  { scene: 4, line: 1 },
   { scene: 5, line: 0 },
   { scene: 6, line: 0 },
   { scene: 6, line: 1 },

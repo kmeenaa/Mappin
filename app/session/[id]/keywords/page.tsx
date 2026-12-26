@@ -16,8 +16,8 @@ import { routeForStep } from "@/lib/rules/sessionRoutes";
 import { findSpacingDuplicate } from "@/lib/rules/cardDuplicate";
 import { Sheet } from "@/components/ui/Sheet";
 import { Button } from "@/components/ui/Button";
-
-const MIN_CARDS = 3;
+import { ReadyBar } from "@/components/tutorial/ReadyBar";
+import { readyRatio } from "@/lib/rules/readyRatio";
 
 export default function KeywordsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: sessionId } = use(params);
@@ -37,6 +37,8 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
   const updateCardText = useBoardStore((state) => state.updateCardText);
   const deleteCard = useBoardStore((state) => state.deleteCard);
   const goToStep = useBoardStore((state) => state.goToStep);
+  const coverage = useBoardStore((state) => state.coverage);
+  const retrySave = useBoardStore((state) => state.retrySave);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,8 +68,9 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
   // 노트에서 쓴 카드는 아직 판서에 놓기 전이라 unplacedCards에 있다. 판서에 놓은 카드와 합쳐서 센다.
   const allCards = [...board.cards, ...unplacedCards];
   const cardCount = allCards.length;
-  const remaining = Math.max(0, MIN_CARDS - cardCount);
-  const canProceed = cardCount >= MIN_CARDS;
+  // 수업 준비 바가 등불 선(80%)을 넘어야 판서하러 갈 수 있다. 몇 개 모자란지는 알리지 않는다.
+  const ratio = readyRatio(coverage);
+  const canProceed = coverage?.passed ?? false;
 
   function handleAddCard(text: string) {
     const duplicate = findSpacingDuplicate(allCards, text);
@@ -106,6 +109,19 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
       <NoteBook
         todayQuestion={lesson?.todayQuestion ?? ""}
         pageRange={lesson?.pageRange}
+        leftExtra={
+          <div>
+            <p className="font-display text-[18px] text-ink">{copy.keywords.ready}</p>
+            <div className="mt-1">
+              <ReadyBar ratio={ratio} sparkle={ratio >= 1} />
+            </div>
+            {canProceed ? (
+              <span role="status" className="mt-1 inline-block rounded-full bg-meadow px-3 py-1 text-[14px] text-ink">
+                {ratio >= 1 ? copy.keywords.readyDone : copy.keywords.lanternPassed}
+              </span>
+            ) : null}
+          </div>
+        }
         rightPage={
           <>
             <CardInput
@@ -115,7 +131,7 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
               variant="note"
             />
             <h2 className="font-display text-[18px] text-ink">{copy.keywords.cardCount(cardCount)}</h2>
-            <ul className="flex flex-wrap gap-[10px]" aria-label="쓴 카드 목록">
+            <ul className="flex max-h-[330px] flex-wrap gap-[10px] overflow-y-auto" aria-label="쓴 카드 목록">
               {allCards.map((card) => (
                 <li key={card.id}>
                   <button
@@ -132,9 +148,14 @@ export default function KeywordsPage({ params }: { params: Promise<{ id: string 
         }
         footer={
           <>
-            {!canProceed ? (
+            {saveStatus === "error" ? (
+              <Button variant="secondary" onClick={retrySave} className="h-[55px] shrink-0">
+                {copy.keywords.saveRetry}
+              </Button>
+            ) : null}
+            {!canProceed && saveStatus !== "error" ? (
               <span role="status" className="text-[14px] text-ink-soft">
-                {copy.keywords.needMore(remaining)}
+                {copy.keywords.needMoreWords}
               </span>
             ) : null}
             <Button onClick={proceedToBoard} disabled={!canProceed} className="h-[55px] shrink-0">

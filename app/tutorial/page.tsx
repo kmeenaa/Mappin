@@ -333,7 +333,11 @@ export default function TutorialPage() {
         inputDemo={step === 8}
         nextLabel={step === LAST_STEP ? copy.tutorial.startFirst : undefined}
         onSkip={() => void finish()}
-        onReplay={() => setReplay((r) => r + 1)}
+        onReplay={() => {
+          // 마지막 장면은 다시 볼 움직임이 없어서, 처음부터 다시 보여 준다.
+          if (step >= LAST_STEP) setStep(0);
+          setReplay((r) => r + 1);
+        }}
         onNext={handleNext}
       />
     </Stage>
