@@ -188,6 +188,10 @@ export const httpApi: ApiClient = {
     );
   },
 
+  async getToday(childId) {
+    return (await readHome(childId)).today;
+  },
+
   async getHomeTasks(childId) {
     const [home, child] = await Promise.all([readHome(childId), readChild(childId)]);
     return computeHomeTasks({
