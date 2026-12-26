@@ -25,6 +25,8 @@ const DEPTH = Math.sin(HOME_TILT) / SIN;
 const DESK_TOP = (146 * 1.68) / 1.9;
 
 type ForestWorldProps = {
+  /** 3D 장면 빛 색(시각에 따라 바뀐다) */
+  lightColor?: string;
   teacherLook: TeacherLook;
   /** 숲 전체 높이(px). 3D 그림판이 이 높이로 길게 깔린다 */
   height: number;
@@ -43,13 +45,14 @@ type ForestWorldProps = {
 
 // B1 숲의 3D 장면. 단계별 나무와 선생님(나), 내 학생만 그린다.
 // 길, 원, 번호, 이름표, 단원 띠, 버튼은 화면(HTML)에 있다.
-export function ForestWorld({ teacherLook, height, trees, road, stand, pickNonce, layer, onStatus, fallback }: ForestWorldProps) {
+export function ForestWorld({ teacherLook, height, trees, road, stand, pickNonce, layer, lightColor, onStatus, fallback }: ForestWorldProps) {
   const animal = useStudentAnimal();
   return (
     <WorldCanvas
       onStatus={onStatus}
       fallback={fallback}
       tilt={HOME_TILT}
+      lightColor={lightColor}
       size={{ width: FOREST_W, height }}
       target={toWorld({ x: FOREST_W / 2, y: height / 2 }, 0, HOME_TILT)}
     >

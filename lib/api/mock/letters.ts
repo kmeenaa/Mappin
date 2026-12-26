@@ -50,6 +50,20 @@ export function mockGetLetters(childId: string, context: LetterContext): Letter[
   });
 }
 
+// 개발 전용: 아직 안 온 편지 중 가장 앞 번호를 오늘 도착으로 만든다. 셋 다 왔으면 마지막 편지를 안 읽은 상태로 되돌려 다시 떨어지게 한다.
+export function mockDevGrantLetter(childId: string): void {
+  const today = mockToday();
+  const stored = read(childId);
+  const next = NUMBERS.find((no) => !stored.arrivals[no] || stored.arrivals[no]! > today);
+  if (next) {
+    writeJson(key(childId), { ...stored, arrivals: { ...stored.arrivals, [next]: today } });
+    return;
+  }
+  const readAt = { ...stored.readAt };
+  delete readAt[3];
+  writeJson(key(childId), { ...stored, readAt });
+}
+
 // 편지지를 닫으면 읽은 시각을 저장한다. 이미 읽은 편지는 그대로 둔다.
 export function mockMarkLetterRead(letterId: string): void {
   const match = /^(.*)-letter-([123])$/.exec(letterId);

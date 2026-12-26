@@ -1,5 +1,6 @@
 "use client";
 
+import { useBgm } from "@/lib/sound/bgm";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -22,6 +23,8 @@ import {
   SPOT,
   type ForestSpot,
 } from "@/components/forest/forestLayout";
+import { WarmLight } from "@/components/home/WarmLight";
+import { useSkyLook } from "@/components/home/useSkyLook";
 import { ForestWorld } from "@/components/world/ForestWorld";
 import type { WorldStatus } from "@/components/world/WorldCanvas";
 
@@ -35,7 +38,11 @@ const BAND_STICK_TOP = 72; // 열린 단원 띠가 붙는 높이(도화지 위�
 // 캐릭터 겹은 준비 상태를 따로 알리지 않는다. 길과 나무 겹이 화면을 켜고 끈다.
 function noopStatus() {}
 
+const TAP_W = 180; // 누르는 자리 너비
+
 export default function ForestPage() {
+  useBgm();
+  const sky = useSkyLook();
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
   // 열린 단원 띠. 위에 붙는 동안 한 줄 띠로 줄이려고 DOM에 직접 표시한다(스크롤마다 화면을 다시 그리지 않는다)
@@ -294,6 +301,7 @@ export default function ForestPage() {
               road={layout.roadSegments}
               stand={stand}
               pickNonce={pickNonce}
+              lightColor={sky.light}
               layer="scenery"
               onStatus={setWorld}
               fallback={fallbackArt}
@@ -331,11 +339,12 @@ export default function ForestPage() {
                     copy.forest.treeLabels[s.node.tree],
                   )}
                   className="absolute rounded-[28px]"
+                  // 숫자만이 아니라 나무, 흙, 이름표 어디를 눌러도 열린다. 옆 차시 자리와 겹치지 않게 너비는 이웃 사이(190)보다 좁게
                   style={{
-                    left: s.left,
+                    left: s.cx - TAP_W / 2,
                     top: s.top - 40,
-                    width: SPOT,
-                    height: SPOT + 40,
+                    width: TAP_W,
+                    height: SPOT + 40 + 36,
                   }}
                 />
                 <span
@@ -368,6 +377,7 @@ export default function ForestPage() {
                 road={layout.roadSegments}
                 stand={stand}
                 pickNonce={pickNonce}
+                lightColor={sky.light}
                 layer="characters"
                 onStatus={noopStatus}
                 fallback={null}
@@ -399,6 +409,9 @@ export default function ForestPage() {
           background: `linear-gradient(to bottom,#a9d483 3000px,#a9d483 ${3000 + HEADER_H - 40}px,#a9d48300 ${3000 + HEADER_H + 36}px)`,
         }}
       />
+
+      {/* 따뜻한 조명: 홈과 같은 시각별 색 */}
+      <WarmLight look={sky} />
 
       {/* 머리말: 스크롤과 상관없이 위에 고정 */}
       <BackPill
@@ -530,6 +543,7 @@ export default function ForestPage() {
                 {copy.forest.nextQuizDate(selected.node.nextQuizDate)}
               </p>
             ) : null}
+            <p className="text-sm text-ink-soft">{copy.forest.treeHint}</p>
           </section>
         </div>
       ) : null}

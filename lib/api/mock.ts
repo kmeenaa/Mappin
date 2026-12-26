@@ -64,7 +64,7 @@ import {
   mockVerifyChildPin,
 } from "@/lib/api/mock/children";
 import { mockRequestPhoneCode, mockVerifyPhoneCode } from "@/lib/api/mock/phoneVerify";
-import { mockMarkLetterRead } from "@/lib/api/mock/letters";
+import { mockDevGrantLetter, mockMarkLetterRead } from "@/lib/api/mock/letters";
 import { mockGetGarden, mockWaterGarden } from "@/lib/api/mock/garden";
 import { lettersFor, villageFor, type LearningRecords } from "@/lib/api/mock/village";
 import { mockGetForest, mockGetUnitMap } from "@/lib/api/mock/unitMap";
@@ -369,6 +369,10 @@ export const mockApi: ApiClient = {
 
   async devSkipDays(days) {
     await delay(mockDevSkipDays(days));
+  },
+
+  async devGrantLetter(childId) {
+    await delay(mockDevGrantLetter(childId));
   },
 
   async devReset() {

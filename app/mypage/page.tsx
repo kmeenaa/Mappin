@@ -97,12 +97,14 @@ export default function MyPage() {
       <StageBackdrop variant="flowers" />
       <BackPill label={copy.mypage.back} onClick={() => router.push("/home")} />
       <main className="absolute top-[40px] left-[262px] flex w-[500px] flex-col items-center gap-3 rounded-[28px] border-2 border-wood-light bg-paper p-7 shadow-[0px_14px_28px_0px_#4a332642]">
-        <TeacherFace
-          url={TEACHER_MODEL_URL[child.teacher]}
-          size={120}
-          framing="bust"
-          fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />}
-        />
+        <div className="rounded-full border-[3px] border-wood-light">
+          <TeacherFace
+            url={TEACHER_MODEL_URL[child.teacher]}
+            size={120}
+            framing="bust"
+            fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />}
+          />
+        </div>
         <h1 className="font-display text-[30px] text-ink">{copy.mypage.title(child.nickname)}</h1>
         <span className="rounded-full bg-cream px-2.5 py-[3px] text-xs text-ink-soft">{copy.mypage.gradeChip}</span>
 

@@ -54,18 +54,19 @@ export function mockReExplainQuizItem(itemId: string, _utterance: Utterance): { 
 
   const tryNo = Math.min(nextAttempt, 2) as 0 | 1 | 2;
   const correct = isCorrectAtTry(s, tryNo);
-  const newAiAnswer = correct ? content.correctAnswer : (content.correctAnswer === "1" ? "2" : "1");
+  const rightAnswer = correct || s.state === "confused"; // 헷갈림은 다시 설명해도 답은 맞고 이유만 모름
+  const newAiAnswer = rightAnswer ? content.correctAnswer : (content.correctAnswer === "1" ? "2" : "1");
 
   // 다시 설명하면 새 풀이도 바로 채점된다(기본 문제도 쪽지시험과 같음).
   const newResult: QuizResult = {
     attemptNo: nextAttempt,
-    aiCorrect: correct,
+    aiCorrect: rightAnswer,
     state: correct ? "correct" : s.state,
     evidence: [{ kind: "relation", source: "speech", text: "다시 생각해 봤어요" }],
     aiLine: null,
     canReExplain: !correct && nextAttempt < 2,
     reExplainsLeft: Math.max(0, 2 - nextAttempt),
-    correctAnswer: correct ? content.correctAnswer : null,
+    correctAnswer: rightAnswer ? content.correctAnswer : null,
     answerReason: null,
   };
 

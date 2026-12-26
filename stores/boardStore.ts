@@ -1,5 +1,7 @@
+import { freePosition, separateForLink } from "@/lib/rules/cardLayout";
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { boxesAfterCardDrop } from "@/lib/rules/boxGeometry";
 import { getBoardHelpLine, getBoardHelpState } from "@/lib/rules/boardHelp";
 import type { Board, BoardCoverage, Card, LessonStep, LineDirection, Session } from "@/lib/types";
 
@@ -8,7 +10,7 @@ export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 const MAX_UNDO = 80; // 되돌리기는 80번까지 기억한다 (docs/screens.md C2).
 const SAVE_DEBOUNCE_MS = 1000; // 마지막 동작 1초 뒤 저장한다 (8-3).
-const NOTE_SAVE_DEBOUNCE_MS = 1500; // 노트에서 카드를 쓰다가 1.5초 쉬면 저장한다 (C1 수업 준비 바).
+const NOTE_SAVE_DEBOUNCE_MS = 0; // 노트 카드는 쓰는 즉시 저장한다. 조건을 채우면 수업 준비 바가 바로 오르게 한다 (C1).
 
 function emptyBoard(): Board {
   return { cards: [], boxes: [], lines: [] };
@@ -73,16 +75,20 @@ function toPayload(board: Board, unplacedCards: Card[]): Board {
   };
 }
 
+// 저장 요청이 겹칠 때 늦게 도착한 옛 응답이 바를 도로 내리지 않도록, 가장 최근에 보낸 요청의 응답만 쓴다.
+let saveSeq = 0;
+
 function scheduleSave(sessionId: string | null, read: () => Board, set: StoreSetter, delay = SAVE_DEBOUNCE_MS) {
   if (!sessionId) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
+    const seq = ++saveSeq;
     set({ saveStatus: "saving" });
     try {
       const result = await api.saveBoard(sessionId, read());
-      set({ coverage: result.coverage, saveStatus: "saved" });
+      if (seq === saveSeq) set({ coverage: result.coverage, saveStatus: "saved" });
     } catch {
-      set({ saveStatus: "error" });
+      if (seq === saveSeq) set({ saveStatus: "error" });
     }
   }, delay);
 }
@@ -90,12 +96,13 @@ function scheduleSave(sessionId: string | null, read: () => Board, set: StoreSet
 async function saveNow(sessionId: string | null, read: () => Board, set: StoreSetter) {
   if (!sessionId) return;
   if (saveTimer) clearTimeout(saveTimer);
+  const seq = ++saveSeq;
   set({ saveStatus: "saving" });
   try {
     const result = await api.saveBoard(sessionId, read());
-    set({ coverage: result.coverage, saveStatus: "saved" });
+    if (seq === saveSeq) set({ coverage: result.coverage, saveStatus: "saved" });
   } catch {
-    set({ saveStatus: "error" });
+    if (seq === saveSeq) set({ saveStatus: "error" });
   }
 }
 
@@ -221,15 +228,17 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       const card = unplacedCards.find((c) => c.id === cardId);
       if (!card) return;
       set({ unplacedCards: unplacedCards.filter((c) => c.id !== cardId) });
-      pushHistoryAndSet({ ...board, cards: [...board.cards, { ...card, x, y }] });
+      // 다른 카드와 완전히 겹치지 않게(5px 이상) 가장 가까운 빈 자리에 놓는다
+      const spot = freePosition(board.cards, null, x, y);
+      pushHistoryAndSet({ ...board, cards: [...board.cards, { ...card, x: spot.x, y: spot.y }] });
     },
 
-    moveCard(cardId, x, y) {
+    moveCard(cardId, dropX, dropY) {
       const { board } = get();
-      pushHistoryAndSet({
-        ...board,
-        cards: board.cards.map((card) => (card.id === cardId ? { ...card, x, y } : card)),
-      });
+      const { x, y } = freePosition(board.cards, cardId, dropX, dropY);
+      const moved = { ...board, cards: board.cards.map((card) => (card.id === cardId ? { ...card, x, y } : card)) };
+      // 묶은 상자 안에 가져다 놓으면 그 상자에 함께 묶이고, 상자 밖으로 끌어내면 빠진다
+      pushHistoryAndSet({ ...moved, boxes: boxesAfterCardDrop(board, cardId, x, y) });
     },
 
     setMode(mode) {
@@ -303,8 +312,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         return { kind: "duplicate", lineId: existing.id };
       }
       const lineId = crypto.randomUUID();
+      // 이은 두 카드가 가까우면 선 위의 말이 보이도록 뒤에 고른 카드를 100px 넘게 떨어뜨려 자동으로 정렬한다
+      const apart = separateForLink(board.cards, linkFrom, cardId);
       pushHistoryAndSet({
         ...board,
+        cards: apart ? board.cards.map((card) => (card.id === cardId ? { ...card, x: apart.x, y: apart.y } : card)) : board.cards,
         lines: [...board.lines, { id: lineId, from: linkFrom, to: cardId, label: null, direction: "forward" }],
       });
       set({ linkFrom: null });

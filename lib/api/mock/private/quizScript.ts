@@ -8,17 +8,17 @@ export type ScriptedItem = {
   retrySucceedsAtTry: 1 | 2 | null;
 };
 
-// 0회차(기본 문제): 3문항. 가운데 하나가 confused.
+// 0회차(기본 문제): 3문항. 가운데 하나가 틀림(wrong).
 const ROUND_0: ScriptedItem[] = [
   { state: "correct", retrySucceedsAtTry: null },
-  { state: "confused", retrySucceedsAtTry: 1 },
+  { state: "wrong", retrySucceedsAtTry: 1 },
   { state: "correct", retrySucceedsAtTry: null },
 ];
 
-// 1회차: 5문항. 2문항이 틀림.
+// 1회차: 5문항. 1문항은 틀림(wrong), 1문항은 답은 맞지만 이유를 몰라 헷갈림(confused, 채점은 O).
 const ROUND_1: ScriptedItem[] = [
+  { state: "wrong", retrySucceedsAtTry: 1 },
   { state: "confused", retrySucceedsAtTry: 1 },
-  { state: "confused", retrySucceedsAtTry: null },
   { state: "correct", retrySucceedsAtTry: null },
   { state: "correct", retrySucceedsAtTry: null },
   { state: "correct", retrySucceedsAtTry: null },

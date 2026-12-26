@@ -12,6 +12,8 @@ export type IconName =
   | "search"
   | "calendar"
   | "smile"
+  | "tree"
+  | "gear"
   | "house"
   | "hands"
   | "lock"

@@ -13,47 +13,16 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
-import type { Board, Card, Box } from "@/lib/types";
+import type { Board, Card } from "@/lib/types";
 import type { BoardMode } from "@/stores/boardStore";
 import { CardNode, type CardNodeData } from "@/components/board/CardNode";
 import { BoxNode, type BoxNodeData } from "@/components/board/BoxNode";
 import { LinkEdge, type LinkEdgeData } from "@/components/board/LinkEdge";
 import { useStageScale } from "@/components/ui/Stage";
-
-const CARD_WIDTH = 96;
-const CARD_HEIGHT = 48;
-const BOX_PADDING = 28;
+import { BOX_NEST_STEP, BOX_PADDING, boxNestLevel, computeBoxRect } from "@/lib/rules/boxGeometry";
 
 const nodeTypes = { card: CardNode, box: BoxNode };
 const edgeTypes = { link: LinkEdge };
-
-// 다른 상자를 품은 상자는 안쪽 상자보다 한 겹씩 더 크게 그린다(묶은 것을 또 묶었을 때).
-const BOX_NEST_STEP = 24;
-function boxNestLevel(boxes: Box[], index: number, memo: Map<number, number>): number {
-  const cached = memo.get(index);
-  if (cached !== undefined) return cached;
-  const ids = new Set(boxes[index].cardIds);
-  let level = 0;
-  boxes.forEach((other, j) => {
-    if (j === index) return;
-    // other가 index 안에 들어 있으면(같은 묶음이면 먼저 만든 쪽이 안쪽) index는 other보다 한 겹 크다.
-    const inside = other.cardIds.every((id) => ids.has(id));
-    const strictlyInside = inside && (other.cardIds.length < boxes[index].cardIds.length || j < index);
-    if (strictlyInside) level = Math.max(level, boxNestLevel(boxes, j, memo) + 1);
-  });
-  memo.set(index, level);
-  return level;
-}
-
-function computeBoxRect(cards: Card[], cardIds: string[], padding = BOX_PADDING) {
-  const members = cards.filter((card) => cardIds.includes(card.id));
-  if (members.length === 0) return { x: 0, y: 0, width: CARD_WIDTH + padding * 2, height: CARD_HEIGHT + padding * 2 };
-  const minX = Math.min(...members.map((card) => card.x)) - padding;
-  const minY = Math.min(...members.map((card) => card.y)) - padding;
-  const maxX = Math.max(...members.map((card) => card.x + CARD_WIDTH)) + padding;
-  const maxY = Math.max(...members.map((card) => card.y + CARD_HEIGHT)) + padding;
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
 
 type BoardCanvasProps = {
   board: Board;

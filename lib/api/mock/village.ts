@@ -41,6 +41,6 @@ export function villageFor(childId: string, records: LearningRecords): Village {
     fruitTrees,
     litLanterns: litLanternsFor(units),
     garden: mockGetGarden(childId),
-    pinnedLetterIds: letters.filter((l) => l.readAt).map((l) => l.id),
+    pinnedLetterIds: letters.map((l) => l.id),
   });
 }

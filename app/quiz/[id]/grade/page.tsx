@@ -11,6 +11,8 @@ import { QuizShell } from "@/components/quiz/QuizShell";
 import { QuizSheet, type SheetItemView } from "@/components/quiz/QuizSheet";
 import { playSfx } from "@/lib/sound/sfx";
 import { useQuizHeader } from "@/components/quiz/useQuizHeader";
+import { isCorrectButConfused, isMarkedCorrect } from "@/lib/rules/quizMarks";
+import { aiStudent } from "@/content/aiStudent";
 
 const REVEAL_MS = 800;
 
@@ -52,7 +54,7 @@ export default function QuizGradePage({ params }: { params: Promise<{ id: string
     const item = quiz.items[revealedCount - 1];
     if (!item) return;
     playSfx("stamp");
-    const timer = setTimeout(() => playSfx(item.result?.state === "correct" ? "correct" : "wrong"), 140);
+    const timer = setTimeout(() => playSfx(isMarkedCorrect(item.result) ? "correct" : "wrong"), 140);
     return () => clearTimeout(timer);
   }, [quiz, revealedCount]);
 
@@ -60,12 +62,14 @@ export default function QuizGradePage({ params }: { params: Promise<{ id: string
     if (!quiz) return [];
     return quiz.items.map((item, index) => {
       const revealed = index < revealedCount;
-      const correct = item.result?.state === "correct";
+      const correct = isMarkedCorrect(item.result);
+      // 맞게 골랐지만 이유를 몰라 헷갈리는 문제는 O로 긋고, 학생이 이유를 말한다
+      const line = isCorrectButConfused(item.result) ? aiStudent.reveal.confused : item.result?.aiLine;
       return {
         item,
         state: "shown" as const,
         mark: revealed ? (correct ? ("O" as const) : ("X" as const)) : null,
-        bubble: revealed && !correct && item.result?.aiLine ? copy.quiz.studentSays(item.result.aiLine) : undefined,
+        bubble: revealed && line && (!correct || isCorrectButConfused(item.result)) ? copy.quiz.studentSays(line) : undefined,
       };
     });
   }, [quiz, revealedCount]);
@@ -93,7 +97,7 @@ export default function QuizGradePage({ params }: { params: Promise<{ id: string
         role="status"
         className="absolute top-[690px] left-[76px] rounded-full bg-point px-3 py-1 text-[12px] text-ink"
       >
-        {wrongItems.length > 0 ? copy.quiz.gradingNotice(wrongItems.length) : copy.quiz.gradingArrived}
+        {wrongItems.length > 0 ? copy.quiz.gradingNotice : copy.quiz.gradingArrived}
       </p>
 
       {allRevealed ? (

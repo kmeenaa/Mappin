@@ -153,7 +153,7 @@ export default function StudentNewPage() {
         <TutorialOwl size={110} fallback={null} />
       </div>
       <div className="absolute bottom-6 left-[150px] z-30 w-[560px] rounded-[20px] border-2 border-wood-light bg-paper px-5 py-4 shadow-[0_4px_10px_rgba(74,51,38,0.15)]">
-        <span className="absolute -top-4 left-4 rounded-full bg-wood-dark px-3 py-0.5 text-lg font-display text-paper">
+        <span className="absolute -top-6 left-4 rounded-full bg-wood-dark px-5 py-1 text-[26px] leading-none font-display text-paper">
           {copy.tutorial.owlTag}
         </span>
         <p className="min-h-[78px] text-lg leading-snug whitespace-pre-line text-ink" aria-live="polite">

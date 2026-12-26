@@ -266,7 +266,7 @@ export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange
     <div className="relative h-[150px] w-[624px]">
       <div className="absolute top-5 left-0 h-[130px] w-[624px] rounded-[56px] border-[3px] border-cream bg-paper shadow-[0px_4px_12px_0px_#4a332626]" />
       <span
-        className="absolute top-[-10px] left-10 -rotate-[4deg] rounded-full bg-leaf px-6 py-2 font-display text-[24px] leading-none whitespace-nowrap text-paper"
+        className="absolute top-[-10px] left-10 -rotate-[4deg] rounded-full bg-leaf px-7 py-2.5 font-display text-[30px] leading-none whitespace-nowrap text-paper"
       >
         {isTeacher ? teacherTag : studentTag}
       </span>

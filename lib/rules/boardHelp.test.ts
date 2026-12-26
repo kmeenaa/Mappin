@@ -71,7 +71,7 @@ describe("getBoardHelpLine", () => {
     const state = getBoardHelpState(b);
     const level1 = getBoardHelpLine(b, state, 1, unplaced);
     const level2 = getBoardHelpLine(b, state, 2, unplaced);
-    expect(level1).toBe("제일 중요한 카드를 가운데 놓아볼까?");
+    expect(level1).toBe("제일 중요한 카드를 가운데 놓아 볼까요?");
     expect(level2).toContain("뿌리");
   });
 });

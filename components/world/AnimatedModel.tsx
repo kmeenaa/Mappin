@@ -29,6 +29,8 @@ export type HeldItem = {
   url: string;
   bone: string;
   length: number;
+  /** true면 크기와 방향을 만지지 않고 손 자리(뼈)에 그대로 붙인다. 손 자리에 맞춰 만든 물건용 */
+  native?: boolean;
   position?: [number, number, number];
   rotation?: [number, number, number];
 };
@@ -85,6 +87,12 @@ function HeldProp({ root, body, hold, worldHeight }: { root: Object3D; body: Ref
     body.current?.updateWorldMatrix(true, true);
     const boneScale = bone.getWorldScale(new Vector3()).x || 1;
     const item = gltf.scene.clone(true);
+    if (hold.native) {
+      bone.add(item);
+      return () => {
+        bone.remove(item);
+      };
+    }
     const wrap = new Group();
     // 물건 모델의 긴 쪽은 1.9(연필). 손뼈의 크기가 얼마든 캐릭터 키 기준의 길이가 되게 맞춘다
     wrap.scale.setScalar((hold.length * worldHeight) / (1.9 * boneScale));

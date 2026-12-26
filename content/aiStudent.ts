@@ -10,7 +10,7 @@ export const aiStudent = {
 
   // 채점이 다 끝난 뒤에만 보여주는 속마음 (D3/D4). docs 8-1의 aiLine 예시.
   reveal: {
-    confused: "배웠는데 헷갈려요",
+    confused: "맞았지만 헷갈려요",
     forgot: "배웠는데 잊어버렸어요",
   },
 
