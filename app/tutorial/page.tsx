@@ -182,7 +182,7 @@ function BoardScene({ step, lesson }: { step: BoardStep; lesson: TutorialLesson 
   return (
     <>
       <TutorialBoard lesson={lesson} view={scene.view}>
-        {step === 7 ? <TutorialSummary lit={scene.lit} ready={scene.ready} /> : <TutorialDrawer remaining={scene.remaining} ratio={RATIO_AFTER_FIRST_WORDS} />}
+        {step === 7 ? <TutorialSummary lit={scene.lit} ready={scene.ready} /> : <TutorialDrawer remaining={scene.remaining} ratio={1} />}
       </TutorialBoard>
     </>
   );

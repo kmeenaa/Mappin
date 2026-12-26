@@ -7,7 +7,7 @@ import { copy } from "@/content/copy";
 import type { Line as BoardLine, Session, Utterance } from "@/lib/types";
 import { boardWords } from "@/lib/rules/boardWords";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
-import { withEun, withGwa } from "@/lib/rules/korean";
+import { withEun } from "@/lib/rules/korean";
 import { SessionShell } from "@/components/session/SessionShell";
 import type { ConfirmedUtterance } from "@/components/session/MicInput";
 import { DialogueBubble, type DialogueMessage } from "@/components/session/DialogueBubble";
@@ -103,7 +103,7 @@ export default function QuestionPage({ params }: { params: Promise<{ id: string 
     return null;
   }
 
-  const questionText = copy.question.askWhyLinked(withGwa(cardText(link.from)), withEun(cardText(link.to)));
+  const questionText = copy.question.askWhyLinked(cardText(link.from), withEun(cardText(link.to)));
   const hasAnswered = answered.has(link.id);
 
   // 대화창에는 가장 최근 말을 보여준다: 학생의 질문, 아이가 답하면 아이의 답

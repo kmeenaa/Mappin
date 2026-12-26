@@ -125,9 +125,14 @@ export default function ParentPage() {
       <StageBackdrop variant="flowers" />
       <BackPill label={copy.parent.back} onClick={() => router.push("/profiles")} />
       <TitlePill>{copy.parent.title}</TitlePill>
+      {/* 아이 계정으로: 프로필을 고르고 그 아이의 비밀번호를 넣으면 들어간다(A7-1) */}
+      <Button variant="secondary" className="absolute top-[18px] right-6 z-20" onClick={() => router.push("/profiles")}>
+        <Icon name="smile" className="mr-2" />
+        {copy.parent.toChild}
+      </Button>
 
       {notice ? (
-        <p role="status" className="absolute top-[18px] right-6 z-20 rounded-full bg-sun px-4 py-1 text-sm text-ink">
+        <p role="status" className="absolute top-[28px] right-[200px] z-20 rounded-full bg-sun px-4 py-1 text-sm text-ink">
           {notice}
         </p>
       ) : null}

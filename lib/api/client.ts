@@ -137,6 +137,9 @@ export type ApiClient = {
   /** 개발 전용: 선생님 모습과 학생 동물을 바로 바꾼다(학생을 null로 두면 아직 안 고른 상태). 가짜 API에서만 동작한다. */
   devSetCharacters(childId: string, patch: { teacher?: TeacherLook; studentAnimal?: StudentAnimal | null }): Promise<Child>;
 
+  /** 개발 전용: 다음 편지를 오늘 도착으로 만든다(1→2→3번). 셋 다 받았으면 마지막 편지를 안 읽은 상태로 되돌린다. 가짜 API에서만 동작한다. */
+  devGrantLetter(childId: string): Promise<void>;
+
   /** 개발 전용: 저장된 가짜 데이터를 모두 지워 처음부터 시작한다. 가짜 API에서만 동작한다. */
   devReset(): Promise<void>;
 

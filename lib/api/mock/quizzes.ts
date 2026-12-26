@@ -45,7 +45,7 @@ export function mockGetQuizzesForChild(_childId: string): Quiz[] {
 // --- 문항 생성 ---
 
 function buildAiAnswer(content: { correctAnswer: string }, script: ScriptedItem): string {
-  if (script.state === "correct") return content.correctAnswer;
+  if (script.state === "correct" || script.state === "confused") return content.correctAnswer; // 헷갈림은 답은 맞지만 이유를 모름
   if (script.state === "unknown") return "모르겠어요";
   return content.correctAnswer === "1" ? "2" : "1";
 }
@@ -58,7 +58,7 @@ function buildResult(script: ScriptedItem, content: { correctAnswer: string }, a
     state: script.state,
     evidence: [{ kind: "relation", source: "speech", text: "선생님이 그렇게 알려 줬어요" }],
     aiLine: null,
-    canReExplain: !aiCorrect,
+    canReExplain: script.state !== "correct",
     reExplainsLeft: 2,
     correctAnswer: aiCorrect ? content.correctAnswer : null,
     answerReason: null,

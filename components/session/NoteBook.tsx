@@ -50,7 +50,6 @@ export function NoteBook({ todayQuestion, pageRange, leftExtra, rightPage, foote
           </div>
           <p className="absolute left-7 top-[348px] w-[380px] text-[15px] leading-[1.45] text-ink-soft">{copy.keywords.bookHint}</p>
           {leftExtra ? <div className="absolute left-7 top-[424px] w-[380px]">{leftExtra}</div> : null}
-          <Image src="/images/note-sprout.svg" alt="" width={80} height={56} className="absolute left-[178px] top-[500px]" />
 
           {/* 오른쪽 장 */}
           <div className="absolute left-[472px] top-7 flex w-[384px] flex-col gap-[14px]">{rightPage}</div>

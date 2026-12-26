@@ -141,7 +141,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const nextReason = !hasLine
     ? copy.board.nextDisabledReason
     : !coveragePassed && coverage
-      ? copy.board.coverageShortBadge(coverage.left)
+      ? copy.board.coverageShortTitle
       : undefined;
 
   return (
@@ -225,17 +225,38 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
           />
 
           {/* 오른쪽 카드 서랍 (시안 C2) */}
-          <aside className="absolute right-5 top-[72px] flex h-[480px] w-[212px] flex-col gap-3 overflow-y-auto rounded-[28px] border-2 border-wood-light bg-paper p-4 shadow-[0_10px_24px_rgba(74,51,38,0.22)]">
-            <h2 className="font-display text-[20px] text-ink">{copy.board.drawerTitle}</h2>
+          <aside className="absolute right-5 top-[72px] flex h-[480px] w-[212px] flex-col gap-3 overflow-hidden rounded-[28px] border-2 border-wood-light bg-paper p-4 shadow-[0_10px_24px_rgba(74,51,38,0.22)]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-[20px] text-ink">{copy.board.drawerTitle}</h2>
+              <button
+                type="button"
+                disabled={unplacedCards.length === 0}
+                onClick={() => {
+                  // 서랍의 카드를 순서대로 칠판의 빈 자리에 놓는다
+                  unplacedCards.forEach((card, i) => {
+                    const { x, y } = nextFreePosition(board.cards.length + i);
+                    placeCard(card.id, x, y);
+                  });
+                }}
+                className="shrink-0 rounded-full border-2 border-wood-light bg-cream px-2.5 py-0.5 text-[13px] text-ink transition hover:brightness-95 disabled:opacity-40"
+              >
+                {copy.board.placeAll}
+              </button>
+            </div>
             <p className="text-[13px] text-ink-soft">{copy.board.unplacedTitle}</p>
-            <UnplacedCardList
-              cards={unplacedCards}
-              onPlace={(cardId) => {
-                const { x, y } = nextFreePosition(board.cards.length);
-                placeCard(cardId, x, y);
-              }}
-            />
-            <CardInput label={copy.board.inputPlaceholder} placeholder={copy.board.inputPlaceholder} onAdd={addCard} variant="drawer" />
+            {/* 카드가 많아도 새 카드 입력칸은 서랍 맨 아래에 고정하고, 카드 목록만 스크롤한다 */}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <UnplacedCardList
+                cards={unplacedCards}
+                onPlace={(cardId) => {
+                  const { x, y } = nextFreePosition(board.cards.length);
+                  placeCard(cardId, x, y);
+                }}
+              />
+            </div>
+            <div className="shrink-0">
+              <CardInput label={copy.board.inputPlaceholder} placeholder={copy.board.inputPlaceholder} onAdd={addCard} variant="drawer" />
+            </div>
           </aside>
 
           {/* 설명하러 가기 (시안 C2: 오른쪽 아래) */}
@@ -266,9 +287,6 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
                 <h2 className="w-[496px] text-center font-display text-2xl text-ink">
                   {copy.board.coverageShortTitle}
                 </h2>
-                <span className="rounded-full bg-sun px-3 py-1 text-sm text-ink">
-                  {copy.board.coverageShortBadge(coverage.left)}
-                </span>
                 {coverageHint ? (
                   <p className="w-[496px] text-center text-sm text-ink-soft">{coverageHint}</p>
                 ) : null}

@@ -10,6 +10,8 @@ import {
 } from "@/content/students";
 import { TEACHER_LOOKS, type TeacherLook } from "@/lib/teachers";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { useTimeStore } from "@/stores/timeStore";
 
 const SKIPS = [-7, -1, 1, 7];
 const CHIP = "rounded-full border-2 px-3 py-1 text-sm";
@@ -27,6 +29,8 @@ export function DevPanel({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const devHour = useTimeStore((s) => s.devHour);
+  const setDevHour = useTimeStore((s) => s.setDevHour);
 
   const enabled = process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_ENABLE_DEV === "true";
   if (!enabled) return null;
@@ -43,13 +47,41 @@ export function DevPanel({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="rounded-full border-2 border-dashed border-ink-soft bg-paper px-4 py-2 text-[15px] text-ink-soft shadow-[0px_4px_10px_0px_#4a332626] hover:brightness-95"
+        aria-label={copy.dev.button}
+        title={copy.dev.button}
+        className="flex size-10 items-center justify-center rounded-full border-2 border-dashed border-ink-soft bg-paper text-[22px] text-ink-soft shadow-[0px_4px_10px_0px_#4a332626] hover:brightness-95"
       >
-        {copy.dev.button}
+        <Icon name="gear" />
       </button>
       {open ? (
         <section className="mt-2 flex w-[330px] flex-col gap-3 rounded-[20px] border-2 border-wood-light bg-paper p-4 shadow-[0px_10px_24px_0px_#4a332638]">
           <h2 className="font-display text-lg text-ink">{copy.dev.title}</h2>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm text-ink-soft">
+              {copy.dev.time}: {devHour === null ? copy.dev.timeNow : copy.dev.timeValue(devHour)}
+            </p>
+            <input
+              type="range"
+              min={0}
+              max={24}
+              step={0.5}
+              value={devHour ?? 12}
+              aria-label={copy.dev.time}
+              onChange={(e) => setDevHour(Number(e.target.value))}
+            />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDevHour(null)}
+                aria-pressed={devHour === null}
+                className={`${CHIP} ${devHour === null ? "border-wood-dark bg-leaf-dark text-paper" : "border-wood-light bg-paper text-ink"}`}
+              >
+                {copy.dev.timeNow}
+              </button>
+              <span className="text-xs text-ink-soft">{copy.dev.timeNote}</span>
+            </div>
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <p className="text-sm text-ink-soft">{copy.dev.teacher}</p>
@@ -126,6 +158,21 @@ export function DevPanel({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm text-ink-soft">
+              {copy.dev.letter}{" "}
+              <span className="text-xs">({copy.dev.letterNote})</span>
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void apply(() => api.devGrantLetter(childId))}
+              className={`self-start ${CHIP} border-wood-light bg-paper text-ink`}
+            >
+              {copy.dev.letter}
+            </button>
           </div>
 
           <div className="flex flex-col gap-1.5">

@@ -1,13 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import { copy } from "@/content/copy";
 import { Icon, type IconName } from "@/components/ui/Icon";
 
-const ICONS: (IconName | "sprout")[] = ["notebook", "crayon", "mic", "check", "sprout"];
+const ICONS: (IconName | null)[] = ["notebook", "crayon", "mic", "check", null]; // 마지막 칸(숲에 돋음)은 그림 없이 글만
 const ICON_COLORS = ["text-sun", "text-coral", "text-ink-soft", "text-leaf-dark", ""];
 
-// TU1: 한 차시의 순서를 다섯 칸으로 보여준다. 물 주기는 없고, 수업을 마치면 단원 숲에 새싹이 돋는다고만 보여 준다.
+// TU1: 한 차시의 순서를 다섯 칸으로 보여준다. 물 주기는 없고, 수업을 마치면 단원 숲에 새싹이 돋는다고만 글로 보여 준다.
 export function FlowCards() {
   return (
     <ol className="absolute top-[200px] left-5 z-10 flex w-[984px] items-center justify-between" aria-label="수업 흐름">
@@ -18,11 +17,7 @@ export function FlowCards() {
             style={{ animation: `tutorial-pop 0.5s ${i * 0.35}s both ease-out` }}
           >
             <span className="flex h-10 items-center justify-center text-[36px]">
-              {ICONS[i] === "sprout" ? (
-                <Image src="/images/note-sprout.svg" alt="" width={46} height={32} />
-              ) : (
-                <Icon name={ICONS[i] as IconName} className={ICON_COLORS[i]} />
-              )}
+              {ICONS[i] ? <Icon name={ICONS[i]} className={ICON_COLORS[i]} /> : null}
             </span>
             <span className="font-display text-[19px] text-ink">{item.title}</span>
             <span className="text-[13px] leading-tight text-ink-soft">{item.caption}</span>

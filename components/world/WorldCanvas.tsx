@@ -23,6 +23,8 @@ type WorldCanvasProps = {
   target?: [number, number, number];
   /** 확대해서 볼 장면은 그림을 더 촘촘하게 그려 둔다(배). 기본 1 */
   resolutionBoost?: number;
+  /** 빛 색(기본은 흰색). 홈처럼 따뜻한 분위기를 낼 때 쓴다 */
+  lightColor?: string;
   children: ReactNode;
 };
 
@@ -42,7 +44,7 @@ const GIVE_UP_MS = 30000; // 이만큼 기다려도 준비되지 않으면 그�
 const STAGE_SIZE = { width: STAGE_W, height: STAGE_H };
 const ORIGIN: [number, number, number] = [0, 0, 0];
 
-export function WorldCanvas({ onStatus, fallback, tilt = TILT, size = STAGE_SIZE, target = ORIGIN, resolutionBoost = 1, children }: WorldCanvasProps) {
+export function WorldCanvas({ onStatus, fallback, tilt = TILT, size = STAGE_SIZE, target = ORIGIN, resolutionBoost = 1, lightColor, children }: WorldCanvasProps) {
   const [status, setStatus] = useState<WorldStatus>("loading");
   // 도화지가 화면에 맞춰 커지면 3D 그림도 그만큼 촘촘하게 그려야 흐려지지 않는다. 그림판 한 변은 8000픽셀을 넘기지 않는다.
   const stageScale = useStageScale();
@@ -83,8 +85,8 @@ export function WorldCanvas({ onStatus, fallback, tilt = TILT, size = STAGE_SIZE
             position={[target[0], target[1] + CAMERA_DISTANCE * Math.sin(tilt), target[2] + CAMERA_DISTANCE * Math.cos(tilt)]}
             onUpdate={(camera) => camera.lookAt(target[0], target[1], target[2])}
           />
-          <ambientLight intensity={1.7} />
-          <directionalLight position={[-300, 700, 500]} intensity={1.1} />
+          <ambientLight intensity={1.7} color={lightColor} />
+          <directionalLight position={[-300, 700, 500]} intensity={1.1} color={lightColor} />
           <TiltContext.Provider value={tilt}>
             <Suspense fallback={null}>
               {children}

@@ -18,6 +18,7 @@ import { StageBackdrop } from "@/components/ui/StageBackdrop";
 import { BackPill } from "@/components/ui/BackPill";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { Sheet } from "@/components/ui/Sheet";
 import { loadSoundSetting, useSoundStore } from "@/stores/soundStore";
 import { playSfx } from "@/lib/sound/sfx";
 
@@ -26,6 +27,10 @@ import { playSfx } from "@/lib/sound/sfx";
 export default function MyPage() {
   const router = useRouter();
   const [child, setChild] = useState<Child | null>(null);
+  // 보호자 화면으로 가기 전 보호자 비밀번호를 확인한다
+  const [parentGate, setParentGate] = useState(false);
+  const [gatePassword, setGatePassword] = useState("");
+  const [gateError, setGateError] = useState(false);
   const [nickname, setNickname] = useState("");
   const [studentName, setStudentName] = useState("");
   const [failed, setFailed] = useState(false);
@@ -81,6 +86,21 @@ export default function MyPage() {
     setSaving(false);
   }
 
+  function closeGate() {
+    setParentGate(false);
+    setGatePassword("");
+    setGateError(false);
+  }
+
+  async function handleParentGate() {
+    const ok = await api.verifyGuardianPassword(gatePassword);
+    if (!ok) {
+      setGateError(true);
+      return;
+    }
+    router.push("/parent");
+  }
+
   if (!child) return null;
 
   const nicknameError = submitted && !isValidNickname(nickname) ? copy.childProfile.errors.nicknameRequired : undefined;
@@ -97,12 +117,14 @@ export default function MyPage() {
       <StageBackdrop variant="flowers" />
       <BackPill label={copy.mypage.back} onClick={() => router.push("/home")} />
       <main className="absolute top-[40px] left-[262px] flex w-[500px] flex-col items-center gap-3 rounded-[28px] border-2 border-wood-light bg-paper p-7 shadow-[0px_14px_28px_0px_#4a332642]">
-        <TeacherFace
-          url={TEACHER_MODEL_URL[child.teacher]}
-          size={120}
-          framing="bust"
-          fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />}
-        />
+        <div className="rounded-full border-[3px] border-wood-light">
+          <TeacherFace
+            url={TEACHER_MODEL_URL[child.teacher]}
+            size={120}
+            framing="bust"
+            fallback={<Image src="/images/student-face.svg" alt="" width={120} height={120} />}
+          />
+        </div>
         <h1 className="font-display text-[30px] text-ink">{copy.mypage.title(child.nickname)}</h1>
         <span className="rounded-full bg-cream px-2.5 py-[3px] text-xs text-ink-soft">{copy.mypage.gradeChip}</span>
 
@@ -182,7 +204,6 @@ export default function MyPage() {
           </button>
         </div>
 
-        <div className="h-0.5 w-full bg-wood-light" />
         <div className="flex w-full items-center justify-between gap-2.5">
           <div className="flex gap-2.5">
             <Button variant="secondary" onClick={() => router.push("/boards")}>
@@ -198,7 +219,28 @@ export default function MyPage() {
             {copy.mypage.save}
           </Button>
         </div>
+        <button
+          type="button"
+          onClick={() => setParentGate(true)}
+          className="flex items-center gap-1.5 text-[14px] text-ink-soft hover:underline"
+        >
+          <Icon name="lock" />
+          {copy.mypage.toParent}
+        </button>
       </main>
+
+      <Sheet title={copy.profiles.passwordCheckTitle} open={parentGate} onClose={closeGate}>
+        <div className="flex flex-col gap-3">
+          <Input
+            label={copy.login.password}
+            type="password"
+            value={gatePassword}
+            onChange={(e) => setGatePassword(e.target.value)}
+            error={gateError ? copy.profiles.passwordCheckFailed : undefined}
+          />
+          <Button onClick={() => void handleParentGate()}>{copy.profiles.passwordCheckSubmit}</Button>
+        </div>
+      </Sheet>
     </Stage>
   );
 }

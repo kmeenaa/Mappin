@@ -245,6 +245,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
                           {sentence}
                         </span>
                       ))}
+                      <span className="mt-1 block text-sm text-ink-soft">{copy.quiz.reteach.guideSub}</span>
                     </p>
                     {item.hints.map((hint) => (
                       <p key={hint.step} className="w-full rounded-lg bg-paper px-3 py-2 text-[15px] text-ink">
