@@ -28,6 +28,19 @@ export function TutorialNote({ lesson, cards, typing, ratio, ready }: TutorialNo
       <NoteBook
         todayQuestion={lesson.todayQuestion}
         pageRange={lesson.pageRange}
+        leftExtra={
+          <div>
+            <p className="font-display text-[18px] text-ink">{copy.tutorial.note.ready}</p>
+            <div className="mt-1">
+              <ReadyBar ratio={ratio} sparkle={ready} />
+            </div>
+            {ready ? (
+              <span className="tutorial-motion mt-1 inline-block rounded-full bg-meadow px-3 py-1 text-[14px] text-ink" style={{ animation: "tutorial-pop 0.4s both ease-out" }}>
+                {copy.tutorial.note.readyDone}
+              </span>
+            ) : null}
+          </div>
+        }
         rightPage={
           <>
             <div className={NOTE_INPUT_CLASS}>
@@ -48,17 +61,6 @@ export function TutorialNote({ lesson, cards, typing, ratio, ready }: TutorialNo
                 </li>
               ))}
             </ul>
-            <div>
-              <p className="font-display text-[18px] text-ink">{copy.tutorial.note.ready}</p>
-              <div className="mt-1.5">
-                <ReadyBar ratio={ratio} sparkle={ready} />
-              </div>
-              {ready ? (
-                <span className="tutorial-motion mt-2 inline-block rounded-full bg-meadow px-3 py-1 text-[14px] text-ink" style={{ animation: "tutorial-pop 0.4s both ease-out" }}>
-                  {copy.tutorial.note.readyDone}
-                </span>
-              ) : null}
-            </div>
           </>
         }
         footer={
