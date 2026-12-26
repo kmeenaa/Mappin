@@ -9,10 +9,11 @@ import { accountApi, readChild } from "@/lib/api/backend/account";
 import { saveStep, stepOf } from "@/lib/api/backend/links";
 import { currentChildId } from "@/lib/api/backend/login";
 import { toBackendBoard, toBoardSaveResult, toQuiz, toQuizItem, toQuizSummary, toSession } from "@/lib/api/backend/mappers";
-import { get, write } from "@/lib/api/backend/request";
+import { get, ServerError, write } from "@/lib/api/backend/request";
 import {
   boardSavedSchema,
   explanationSchema,
+  heardSchema,
   hintSchema,
   homeSchema,
   lessonSchema,
@@ -90,8 +91,12 @@ async function screenLessonIdOf(backendId: string): Promise<string> {
 
 // --- 읽기 ---
 
+// 수업 번호 → 백엔드 차시. 말할 때마다 수업을 다시 읽지 않으려고 적어 둔다.
+const lessonOfSession = new Map<string, string>();
+
 async function readSession(id: string): Promise<Session> {
   const detail = await get(`/sessions/${encodeURIComponent(id)}`, sessionDetailSchema);
+  lessonOfSession.set(id, detail.session.lesson_id);
   return toSession(detail, {
     childId: String(detail.session.student_id),
     lessonId: await screenLessonIdOf(detail.session.lesson_id),
@@ -253,6 +258,26 @@ export const httpApi: ApiClient = {
       : write("POST", path, explanationSchema, toUtteranceBody(utterance)));
     savedExplanations.set(utterance.id, String(saved.id));
     return readSession(sessionId);
+  },
+
+  async transcribe({ sessionId, audio, words }) {
+    if (!lessonOfSession.has(sessionId)) await readSession(sessionId);
+    const form = new FormData();
+    form.append("audio", audio, "speech");
+    for (const word of words) form.append("words", word);
+    const path = `/lessons/${encodeURIComponent(lessonOfSession.get(sessionId)!)}/stt`;
+    try {
+      const { raw_text, text, changes } = await write("POST", path, heardSchema, form);
+      return {
+        rawText: raw_text,
+        text,
+        changes: changes.map(({ heard, word, start, end }) => ({ original: heard, corrected: word, start, end })),
+      };
+    } catch (error) {
+      // 422: 녹음이 비었거나 아무 말도 안 들렸다
+      if (error instanceof ServerError && error.status === 422) return { rawText: "", text: "", changes: [] };
+      throw error;
+    }
   },
 
   async finishSession(sessionId) {

@@ -9,6 +9,8 @@ import { isVoiceAvailable, useVoiceInput, type ConfirmedUtterance } from "@/comp
 export type { ConfirmedUtterance };
 
 type MicInputProps = {
+  /** 지금 수업. 서버가 이 수업의 차시에 맞춰 받아 적는다 */
+  sessionId: string;
   /** 아이가 이미 쓴 카드/상자/선의 말. 비슷한 소리를 이 목록으로만 바꾼다 (3-6). */
   wordHints: string[];
   voiceAllowed: boolean;
@@ -18,10 +20,10 @@ type MicInputProps = {
 };
 
 // 마이크로 말하거나 글로 쓴다. 마이크가 없거나 허락하지 않아도 끝까지 진행할 수 있다 (docs/screens.md C3 완료 기준).
-export function MicInput({ wordHints, voiceAllowed, onConfirmed, onComposeChange }: MicInputProps) {
+export function MicInput({ sessionId, wordHints, voiceAllowed, onConfirmed, onComposeChange }: MicInputProps) {
   const [mode, setMode] = useState<"choice" | "text">(isVoiceAvailable(voiceAllowed) ? "choice" : "text");
   const [textValue, setTextValue] = useState("");
-  const voice = useVoiceInput({ wordHints, voiceAllowed, onFallbackToText: () => setMode("text") });
+  const voice = useVoiceInput({ sessionId, wordHints, voiceAllowed, onFallbackToText: () => setMode("text") });
   const { canUseVoice } = voice;
   const composing = voice.state === "listening" || textValue.length > 0;
   useEffect(() => {
@@ -64,7 +66,7 @@ export function MicInput({ wordHints, voiceAllowed, onConfirmed, onComposeChange
   if (voice.state === "failed") {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-coral-dark">{copy.mic.failed}</p>
+        <p className="text-coral-dark">{voice.failReason ?? copy.mic.failed}</p>
         <div className="flex gap-2">
           <Button onClick={voice.start}>{copy.mic.retry}</Button>
           <Button
@@ -95,7 +97,7 @@ export function MicInput({ wordHints, voiceAllowed, onConfirmed, onComposeChange
             <p className="text-sm text-ink-soft">{copy.mic.confirmHint}</p>
             {voice.changed.map((word) => (
               <button
-                key={`${word.index}-${word.original}`}
+                key={`${word.start}-${word.original}`}
                 type="button"
                 onClick={() => voice.revertChangedWord(word)}
                 className="w-fit min-h-8 rounded-full border border-wood-light bg-cream px-2 py-0.5 text-sm text-ink underline"

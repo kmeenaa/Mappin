@@ -13,6 +13,8 @@ export type DialogueMessage = {
 
 /** 대사창 안에서 아이가 말하거나 글로 쓸 수 있게 한다. 없으면 보기만 한다 */
 export type DialogueInput = {
+  /** 지금 수업. 서버가 이 수업의 차시에 맞춰 받아 적는다 */
+  sessionId: string;
   /** 아이가 이미 쓴 카드/상자/선의 말. 비슷한 소리를 이 목록으로만 바꾼다 (3-6). */
   wordHints: string[];
   voiceAllowed: boolean;
@@ -114,6 +116,7 @@ export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange
   const writing = message !== null && writingId === message.id;
 
   const voice = useVoiceInput({
+    sessionId: input?.sessionId ?? "",
     wordHints: input?.wordHints ?? [],
     voiceAllowed: input ? input.voiceAllowed : false,
     onFallbackToText: () => setWritingId(message?.id ?? null),
@@ -175,7 +178,7 @@ export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange
   } else if (voice.state === "transcribing") {
     body = <p className="text-ink-soft">{copy.mic.transcribing}</p>;
   } else if (voice.state === "failed") {
-    body = <p className="text-coral-dark">{copy.mic.failed}</p>;
+    body = <p className="text-coral-dark">{voice.failReason ?? copy.mic.failed}</p>;
     icons = [<RoundButton key="mic" icon="mic" label={copy.mic.retry} tone="primary" onClick={voice.start} />];
   } else if (voice.state === "confirm") {
     body = (
@@ -184,7 +187,7 @@ export function DialogueBubble({ message, teacherTag, studentTag, onTypingChange
           <span>{copy.mic.confirmTitle}</span>
           {voice.changed.map((word) => (
             <button
-              key={`${word.index}-${word.original}`}
+              key={`${word.start}-${word.original}`}
               type="button"
               onClick={() => voice.revertChangedWord(word)}
               className="rounded-full border border-wood-light bg-cream px-2 text-[13px] text-ink underline"

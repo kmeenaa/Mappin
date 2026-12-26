@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { copy } from "@/content/copy";
 import type { Utterance } from "@/lib/types";
 import { useBoardStore } from "@/stores/boardStore";
+import { boardWords } from "@/lib/rules/boardWords";
 import { routeForStep } from "@/lib/rules/sessionRoutes";
 import { SessionShell } from "@/components/session/SessionShell";
 import { ReadOnlyBoardFrame } from "@/components/board/ReadOnlyBoardFrame";
@@ -67,12 +68,6 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
       cancelled = true;
     };
   }, [sessionId, hydrate, router]);
-
-  const wordHints = [
-    ...board.cards.map((card) => card.text),
-    ...board.boxes.map((box) => box.name),
-    ...board.lines.map((line) => line.label).filter((label): label is string => Boolean(label)),
-  ];
 
   async function handleConfirmed(confirmed: ConfirmedUtterance) {
     const utterance: Utterance = {
@@ -169,7 +164,7 @@ export default function ExplainPage({ params }: { params: Promise<{ id: string }
           onComposeChange={setComposing}
           onEdit={(message) => setEditing({ id: message.id, draft: message.text })}
           editLabel={copy.explain.editUtteranceLabel}
-          input={{ wordHints, voiceAllowed, onConfirmed: handleConfirmed }}
+          input={{ sessionId, wordHints: boardWords(board), voiceAllowed, onConfirmed: handleConfirmed }}
         />
       </div>
 

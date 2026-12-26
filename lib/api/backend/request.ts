@@ -47,15 +47,17 @@ async function send(
   path: string,
   { body, token = null, anonymous = false, timeout = TIMEOUT_MS }: SendOptions = {},
 ): Promise<unknown> {
+  // 녹음 같은 파일은 FormData로 보낸다. 형식(Content-Type)은 브라우저가 정한다.
+  const isForm = body instanceof FormData;
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}${path}`, {
       method,
       headers: {
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined || isForm ? {} : { "Content-Type": "application/json" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
   } catch (cause) {

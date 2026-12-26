@@ -1,10 +1,12 @@
 """음성 인식 API 테스트. OpenAI는 부르지 않고 가짜 음성 인식을 끼웁니다."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.main import app
 from app.models import Keyword
-from app.speech import SpeechFailed, SpeechTimeout, audio_extension, get_transcriber
+from app.speech import SpeechFailed, SpeechTimeout, audio_extension, get_transcriber, openai_transcriber
 
 
 class FakeTranscriber:
@@ -118,3 +120,26 @@ def test_failures_have_child_friendly_messages(client, c4, fake, status):
 )
 def test_audio_extension(filename, content_type, ext):
     assert audio_extension(filename, content_type) == ext
+
+
+@pytest.mark.parametrize(
+    ("answers", "heard"),
+    [
+        ([("뼈가 움직여", -0.01)], "뼈가 움직여"),
+        ([("뼈, 근육", -0.01), ("Undang.", -1.6)], ""),  # 조용해서 힌트를 되풀이한 것
+        ([("맥락: ###", -0.1), ("表。", -0.1)], ""),  # 말이 아닌 글
+        ([("뼈", -0.2), ("뼈", -0.05)], "뼈"),  # 정말로 낱말 하나만 말한 것
+    ],
+)
+def test_silence_does_not_turn_into_the_hint_words(monkeypatch, answers, heard):
+    prompts = []
+
+    def create(prompt=None, **_):
+        text, score = answers[len(prompts)]
+        prompts.append(prompt)
+        return SimpleNamespace(text=text, logprobs=[SimpleNamespace(logprob=score)])
+
+    client = SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
+    monkeypatch.setattr("openai.OpenAI", lambda **_: client)
+    assert openai_transcriber("key", "model", 5)(b"a", "speech.webm", ["뼈", "근육"]) == heard
+    assert prompts == ["뼈, 근육", None][: len(answers)]

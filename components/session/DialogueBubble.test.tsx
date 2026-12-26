@@ -2,33 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DialogueBubble, type DialogueMessage } from "@/components/session/DialogueBubble";
-
-type Listener = (...args: unknown[]) => void;
-
-class FakeSpeechRecognition {
-  lang = "";
-  continuous = false;
-  interimResults = false;
-  onstart: Listener | null = null;
-  onerror: Listener | null = null;
-  onresult: Listener | null = null;
-  onend: Listener | null = null;
-  static instances: FakeSpeechRecognition[] = [];
-  constructor() {
-    FakeSpeechRecognition.instances.push(this);
-  }
-  start() {
-    this.onstart?.();
-  }
-  stop() {
-    this.onend?.();
-  }
-}
+import { installMicrophone, removeMicrophone } from "@/components/session/fakeMicrophone";
+import { api } from "@/lib/api";
 
 afterEach(() => {
-  FakeSpeechRecognition.instances = [];
-  // @ts-expect-error -- 테스트 전용 전역 정리
-  delete window.SpeechRecognition;
+  removeMicrophone();
+  vi.restoreAllMocks();
 });
 
 const student: DialogueMessage = { id: "s1", speaker: "student", text: "선생님, 칠판 보면서 알려주세요!" };
@@ -56,7 +35,7 @@ describe("DialogueBubble", () => {
 
   it("lets the child write inside the bubble and sends with Enter as typed text", async () => {
     const onConfirmed = vi.fn();
-    renderBubble(student, { input: { wordHints: [], voiceAllowed: false, onConfirmed } });
+    renderBubble(student, { input: { sessionId: "21", wordHints: [], voiceAllowed: false, onConfirmed } });
 
     await userEvent.click(await screen.findByRole("button", { name: "여기를 눌러 글로 써 보세요" }));
     // 글로 쓰는 동안 이름표는 아이의 별명이다
@@ -74,7 +53,7 @@ describe("DialogueBubble", () => {
 
   it("does not send empty text, and Shift+Enter makes a new line instead of sending", async () => {
     const onConfirmed = vi.fn();
-    renderBubble(student, { input: { wordHints: [], voiceAllowed: false, onConfirmed } });
+    renderBubble(student, { input: { sessionId: "21", wordHints: [], voiceAllowed: false, onConfirmed } });
     await userEvent.click(await screen.findByRole("button", { name: "여기를 눌러 글로 써 보세요" }));
     const box = screen.getByPlaceholderText("여기에 설명을 써보세요");
 
@@ -100,16 +79,17 @@ describe("DialogueBubble", () => {
   });
 
   it("speaks through the mic icon, confirms the recognized text with the check button", async () => {
-    // @ts-expect-error -- 테스트에서 지원 브라우저를 흉내낸다
-    window.SpeechRecognition = FakeSpeechRecognition;
+    installMicrophone();
+    vi.spyOn(api, "transcribe").mockResolvedValue({
+      rawText: "자근창자가 중요해요",
+      text: "작은창자가 중요해요",
+      changes: [{ original: "자근창자", corrected: "작은창자", start: 0, end: 4 }],
+    });
     const onConfirmed = vi.fn();
-    renderBubble(student, { input: { wordHints: ["작은창자"], voiceAllowed: true, onConfirmed } });
+    renderBubble(student, { input: { sessionId: "21", wordHints: ["작은창자"], voiceAllowed: true, onConfirmed } });
 
     await userEvent.click(await screen.findByRole("button", { name: "말하기" }));
-    expect(screen.getByRole("button", { name: "그만 말하기" })).toBeInTheDocument();
-
-    FakeSpeechRecognition.instances[0].onresult?.({ results: [[{ transcript: "자근창자 가 중요해요" }]] });
-    await userEvent.click(screen.getByRole("button", { name: "그만 말하기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "그만 말하기" }));
 
     expect(await screen.findByText("이렇게 말했어요")).toBeInTheDocument();
     expect(screen.getByDisplayValue(/작은창자/)).toBeInTheDocument();
@@ -122,9 +102,8 @@ describe("DialogueBubble", () => {
   });
 
   it("keeps the mic icon after the child has spoken, so they can add more", async () => {
-    // @ts-expect-error -- 테스트에서 지원 브라우저를 흉내낸다
-    window.SpeechRecognition = FakeSpeechRecognition;
-    renderBubble(teacher, { input: { wordHints: [], voiceAllowed: true, onConfirmed: vi.fn() } });
+    installMicrophone();
+    renderBubble(teacher, { input: { sessionId: "21", wordHints: [], voiceAllowed: true, onConfirmed: vi.fn() } });
     expect(await screen.findByRole("button", { name: "말하기" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "여기를 눌러 글로 써 보세요" })).toBeInTheDocument();
   });
