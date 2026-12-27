@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { copy } from "@/content/copy";
+import { choiceNumber, copy } from "@/content/copy";
 import type { Board, Child, QuizItem, Utterance } from "@/lib/types";
 import { useQuizStore } from "@/stores/quizStore";
 import { boardWords } from "@/lib/rules/boardWords";
@@ -20,12 +20,27 @@ const MAX_RE_EXPLAINS = 2;
 // 왼쪽 카드의 버튼 줄(힌트, 판서 고치기, 판서 보기)이 한 줄에 들어가도록 조금 줄인 버튼
 const ROW_BUTTON = "h-[52px] px-3! text-base!";
 
-// 객관식은 고른 번호가 아니라 보기 글을 보여준다. 모르겠다는 답은 그대로 둔다.
+// 객관식은 고른 번호와 보기 글을 함께 보여준다. 모르겠다는 답은 그대로 둔다.
 function answerText(item: QuizItem): string {
   if (item.qtype === "multiple_choice" && item.choices && item.choices[item.aiAnswer]) {
-    return item.choices[item.aiAnswer];
+    return copy.quiz.reteach.choiceAnswer(item.aiAnswer, item.choices[item.aiAnswer]);
   }
   return item.aiAnswer === "모르겠어요" ? copy.quiz.notLearned : item.aiAnswer;
+}
+
+// 객관식 문제의 보기. 시험지와 같은 동그라미 번호를 쓴다.
+function Choices({ item }: { item: QuizItem }) {
+  if (item.qtype !== "multiple_choice" || !item.choices) return null;
+  return (
+    <ul aria-label={copy.quiz.reteach.choicesLabel} className="flex w-full flex-col gap-0.5 text-[16px] leading-tight text-ink">
+      {Object.entries(item.choices).map(([key, text]) => (
+        <li key={key} className="flex gap-2">
+          <span className="shrink-0">{choiceNumber(key)}</span>
+          {text}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 // D4. 다시 설명하기 (docs/screens.md D4, Figma 8:195)
@@ -98,6 +113,7 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
             <div className="flex w-full flex-col gap-1.5 rounded-[14px] bg-sky p-4">
               <p className="text-[13px] text-ink-soft">{copy.quiz.reteach.numberChip(itemNumber)}</p>
               <p className="font-display text-[22px] text-ink">{followupItem.prompt}</p>
+              <Choices item={followupItem} />
               <p className="text-[15px] text-ink-soft">{answerText(followupItem)}</p>
             </div>
           ) : null}
@@ -208,14 +224,15 @@ export default function QuizReteachPage({ params }: { params: Promise<{ id: stri
               </span>
             </div>
             <h1 className="w-full font-display text-[28px] leading-tight text-ink">{item.prompt}</h1>
+            <Choices item={item} />
 
             <div className="flex w-full flex-col gap-1.5 rounded-[14px] bg-sky p-4">
               <p className="text-[13px] text-ink-soft">{copy.quiz.reteach.studentAnswerLabel}</p>
               <p className="font-display text-[24px] text-ink">{answerText(item)}</p>
             </div>
 
-            {/* 정답은 다시 설명할 기회를 다 쓴 뒤에만 열린다 (서버가 그때까지 null을 보낸다) */}
-            {isWrong && !canReExplain && item.result ? (
+            {/* 정답은 학생이 맞혔거나 다시 설명할 기회를 다 쓴 뒤에 열린다 (서버가 그때까지 null을 보낸다) */}
+            {!canReExplain && item.result ? (
               <div className="w-full rounded-[14px] border-2 border-leaf bg-paper p-4">
                 {item.result.correctAnswer ? (
                   <p className="font-display text-[20px] text-ink">
