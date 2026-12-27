@@ -20,6 +20,16 @@ function cloneBoard(board: Board): Card[] {
   return board.cards.map((card) => ({ ...card }));
 }
 
+// 되돌리기, 다시 하기에 쓰는 판서. 그 동작이 카드를 아예 지운 것이면 지운 카드도 적어 둔다.
+type HistoryEntry = { board: Board; deletedCardId?: string };
+
+// 되돌리기나 다시 하기로 칠판이 바뀔 때의 서랍. 칠판에서 빠진 카드는 서랍으로 돌아가고, 칠판에 다시 놓인 카드는 서랍에서 빠진다.
+function drawerAfterChange(drawer: Card[], from: Board, to: Board, deletedCardId?: string): Card[] {
+  const onBoard = new Set(to.cards.map((card) => card.id));
+  const left = from.cards.filter((card) => !onBoard.has(card.id) && card.id !== deletedCardId);
+  return [...drawer.filter((card) => !onBoard.has(card.id)), ...left.map((card) => ({ ...card, x: 0, y: 0 }))];
+}
+
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 type BoardStoreState = {
@@ -31,8 +41,8 @@ type BoardStoreState = {
   mode: BoardMode;
   groupSelection: string[];
   linkFrom: string | null;
-  past: Board[];
-  future: Board[];
+  past: HistoryEntry[];
+  future: HistoryEntry[];
   saveStatus: SaveStatus;
   guideState: ReturnType<typeof getBoardHelpState> | null;
   coverage: BoardCoverage | null;
@@ -111,9 +121,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
   // 저장하는 순간의 판서와 노트 카드를 읽는다
   const payload = () => toPayload(get().board, get().unplacedCards);
 
-  function pushHistoryAndSet(nextBoard: Board) {
+  function pushHistoryAndSet(nextBoard: Board, deletedCardId?: string) {
     const { past, board, sessionId } = get();
-    const nextPast = [...past, { ...board, cards: cloneBoard(board) }].slice(-MAX_UNDO);
+    const nextPast = [...past, { board: { ...board, cards: cloneBoard(board) }, deletedCardId }].slice(-MAX_UNDO);
     set({ board: nextBoard, past: nextPast, future: [] });
     scheduleSave(sessionId, payload, set);
   }
@@ -203,12 +213,15 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         saveNoteCards();
         return;
       }
-      pushHistoryAndSet({
-        ...board,
-        cards: board.cards.filter((card) => card.id !== cardId),
-        boxes: board.boxes.map((box) => ({ ...box, cardIds: box.cardIds.filter((id) => id !== cardId) })),
-        lines: board.lines.filter((line) => line.from !== cardId && line.to !== cardId),
-      });
+      pushHistoryAndSet(
+        {
+          ...board,
+          cards: board.cards.filter((card) => card.id !== cardId),
+          boxes: board.boxes.map((box) => ({ ...box, cardIds: box.cardIds.filter((id) => id !== cardId) })),
+          lines: board.lines.filter((line) => line.from !== cardId && line.to !== cardId),
+        },
+        cardId,
+      );
     },
 
     removeFromBoard(cardId) {
@@ -340,19 +353,29 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     undo() {
-      const { past, future, board, sessionId } = get();
+      const { past, future, board, unplacedCards, sessionId } = get();
       if (past.length === 0) return;
-      const previous = past[past.length - 1];
-      set({ board: previous, past: past.slice(0, -1), future: [...future, { ...board, cards: cloneBoard(board) }] });
+      const { board: previous, deletedCardId } = past[past.length - 1];
+      set({
+        board: previous,
+        unplacedCards: drawerAfterChange(unplacedCards, board, previous),
+        past: past.slice(0, -1),
+        future: [...future, { board: { ...board, cards: cloneBoard(board) }, deletedCardId }],
+      });
       scheduleSave(sessionId, payload, set);
     },
 
     // 되돌린 것을 다시 한다. 새로 고치면 다시 할 것은 사라진다.
     redo() {
-      const { past, future, board, sessionId } = get();
+      const { past, future, board, unplacedCards, sessionId } = get();
       if (future.length === 0) return;
-      const next = future[future.length - 1];
-      set({ board: next, past: [...past, { ...board, cards: cloneBoard(board) }], future: future.slice(0, -1) });
+      const { board: next, deletedCardId } = future[future.length - 1];
+      set({
+        board: next,
+        unplacedCards: drawerAfterChange(unplacedCards, board, next, deletedCardId),
+        past: [...past, { board: { ...board, cards: cloneBoard(board) }, deletedCardId }],
+        future: future.slice(0, -1),
+      });
       scheduleSave(sessionId, payload, set);
     },
 
