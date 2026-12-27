@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.judging.cases import KOREAN, STATE_NAMES, Case, LessonContent, case_statements, read_cases
-from app.judging.rules import evaluate
+from app.judging.rules import evaluate, strictest
 from app.models.enums import JudgementState
 
 from experiments.candidates import CANDIDATES, Candidate
@@ -150,7 +150,7 @@ def _cost(response: dict, candidate: Candidate) -> float | None:
     return (usage.get("input_tokens", 0) * price_in + usage.get("output_tokens", 0) * price_out) / 1_000_000
 
 
-async def solve(case: Case, by_id: dict, content: LessonContent, prompts: dict, finder, candidate) -> Run:
+async def solve(case: Case, by_id: dict, content: LessonContent, prompts: dict, finder, candidate, calls: int = 1) -> Run:
     relations = content.relations_by_question[case.question_id]
     statements = _statements(case, by_id)
     request = {
@@ -159,15 +159,26 @@ async def solve(case: Case, by_id: dict, content: LessonContent, prompts: dict, 
         "statements": [{"id": s.id, "source": s.source, "text": s.text} for s in statements],
     }
     started = time.perf_counter()
-    try:
-        response = await asyncio.wait_for(finder(request), timeout=TIMEOUT)
-    except TimeoutError:
-        return Run(None, time.perf_counter() - started, f"{TIMEOUT}초 초과")
-    except Exception as exc:  # 후보 함수 안의 어떤 오류든 실패 1건으로 셈
-        return Run(None, time.perf_counter() - started, f"{exc.__class__.__name__}: {exc}")
-    latency = time.perf_counter() - started
 
-    evaluation = evaluate(response, relations, statements, content.keyword_terms)
+    async def once():
+        try:
+            return await asyncio.wait_for(finder(request), timeout=TIMEOUT), None
+        except TimeoutError:
+            return None, f"{TIMEOUT}초 초과"
+        except Exception as exc:  # 후보 함수 안의 어떤 오류든 실패 1건으로 셈
+            return None, f"{exc.__class__.__name__}: {exc}"
+
+    # 서비스처럼 calls번 동시에 부르고 가장 엄격한 판정을 씀 (app.judging.rules.strictest)
+    answers = await asyncio.gather(*(once() for _ in range(calls)))
+    latency = time.perf_counter() - started
+    evaluations = [
+        evaluate(r, relations, statements, content.keyword_terms) if r is not None else None for r, _ in answers
+    ]
+    chosen = strictest(evaluations)
+    if chosen is None:
+        return Run(None, latency, answers[-1][1])
+    response, evaluation = answers[chosen][0], evaluations[chosen]
+    extra_cost = sum(_cost(r, candidate) or 0 for i, (r, _) in enumerate(answers) if r is not None and i != chosen)
     given = sum(
         1
         for item in (response.get("relations") or [])
@@ -181,7 +192,7 @@ async def solve(case: Case, by_id: dict, content: LessonContent, prompts: dict, 
         latency=latency,
         quotes_given=given,
         quotes_rejected=rejected,
-        cost_krw=_cost(response, candidate),
+        cost_krw=None if _cost(response, candidate) is None else _cost(response, candidate) + extra_cost,
         tokens=(lambda u: (u.get("input_tokens", 0), u.get("output_tokens", 0)) if isinstance(u, dict) else None)(
             response.get("usage") if isinstance(response, dict) else None
         ),
@@ -250,7 +261,7 @@ async def main_async(args) -> int:
         if expected is None or case.question_id not in content.relations_by_question:
             print(f"  -   {case.id} 건너뜀 (기대 상태 '{case.expected}' 또는 문항 없음)")
             continue
-        runs = [await solve(case, by_id, content, prompts, finder, candidate) for _ in range(args.repeats)]
+        runs = [await solve(case, by_id, content, prompts, finder, candidate, args.calls) for _ in range(args.repeats)]
         per_case.append((case, expected, runs))
         got = " / ".join(KOREAN[r.got] if r.got else "실패" for r in runs)
         mark = "통과" if all(r.got == expected for r in runs) else "다름"
@@ -278,7 +289,7 @@ async def main_async(args) -> int:
     )
 
     RESULTS_DIR.mkdir(exist_ok=True)
-    out = RESULTS_DIR / f"{datetime.now():%Y%m%d-%H%M%S}_A_{args.candidate}_{'xlsx' if args.xlsx else args.set}{'_noex' if args.no_examples else ''}.json"
+    out = RESULTS_DIR / f"{datetime.now():%Y%m%d-%H%M%S}_A_{args.candidate}_{'xlsx' if args.xlsx else args.set}{'_noex' if args.no_examples else ''}{f'_x{args.calls}' if args.calls > 1 else ''}.json"
     out.write_text(
         json.dumps(
             {
@@ -287,6 +298,7 @@ async def main_async(args) -> int:
                 "prompt_version": version,
                 "cases_source": args.xlsx or args.set,
                 "repeats": args.repeats,
+                "calls": args.calls,
                 "summary": summary,
                 "cases": [
                     {
@@ -318,6 +330,7 @@ def main() -> int:
                         help="dev = 개발용 V1~V9 + N1~N5, eval = 평가용 초안(C1), hard = 어려운 평가용 초안(C2~C6), para = 표현 바꾸기 검사(C1), para2 = 표현 바꾸기 검사(C2), para3 = 표현 바꾸기 검사(C3~C8), devsym = 개발용 짧은 이름 관계(C2~C8)")
     parser.add_argument("--xlsx", help="시트 7 형식 엑셀 (주면 --set 대신 씀)")
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--calls", type=int, default=1, help="한 사례를 동시에 몇 번 부를지. 가장 엄격한 판정을 씀 (서비스는 2)")
     parser.add_argument("--no-examples", action="store_true", help="'선 위의 말 예시'를 보내지 않음 (예전 입력과 비교용)")
     parser.add_argument("-v", "--verbose", action="store_true", help="틀린 사례의 관계별 판정 보기")
     args = parser.parse_args()

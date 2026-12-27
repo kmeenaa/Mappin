@@ -96,6 +96,25 @@ class Evaluation:
         return items
 
 
+_STRICT_ORDER = (JudgementState.WRONG, JudgementState.UNKNOWN, JudgementState.CONFUSED, JudgementState.CORRECT)
+
+
+def strictest(evaluations: list[Evaluation | None]) -> int | None:
+    """같은 입력으로 여러 번 부른 판정 중 가장 엄격한 것(틀림 > 모름 > 헷갈림 > 맞음)의 번호.
+
+    찾는 LLM이 가끔 틀린 말을 '관계를 말한 곳'으로 잘못 옮겨도, 다른 호출이 제대로 읽으면 엄격한 쪽을 씁니다.
+    엄격한 쪽만 고르므로 틀림·모름이 맞음으로 바뀌는 일은 생기지 않습니다.
+    같은 상태면 앞의 것, 모두 실패(None)면 None.
+    """
+    best: int | None = None
+    for i, e in enumerate(evaluations):
+        if e is None:
+            continue
+        if best is None or _STRICT_ORDER.index(e.state) < _STRICT_ORDER.index(evaluations[best].state):
+            best = i
+    return best
+
+
 _TOKEN_SPLIT = re.compile(r"[\s,.!?·/]+")
 
 

@@ -4,13 +4,14 @@
 prepare와 save는 DB를 쓰고, run은 DB 없이 LLM만 부르므로 여러 문항의 run을 동시에 돌릴 수 있습니다.
 """
 
+import asyncio
 from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.judging.finder import Finder, FinderCall, KeywordFinder, call_finder
-from app.judging.rules import Evaluation, RelationInfo, evaluate
+from app.judging.rules import Evaluation, RelationInfo, evaluate, strictest
 from app.judging.statements import (
     Statement,
     board_statements,
@@ -51,11 +52,24 @@ class Prepared:
     request: dict  # 찾는 LLM에 보낼 입력
 
 
+FINDER_CALLS = 2  # 같은 입력으로 찾는 LLM을 동시에 부르는 횟수. 가장 엄격한 판정을 씁니다 (rules.strictest)
+
+
 @dataclass
 class Judged:
     prepared: Prepared
-    call: FinderCall
-    evaluation: Evaluation | None  # 찾는 LLM이 실패하면 None
+    calls: list[FinderCall]  # 동시에 부른 호출 모두
+    evaluations: list[Evaluation | None]  # 호출마다의 판정. 실패한 호출은 None
+    chosen: int | None  # 쓴 호출의 번호. 모두 실패하면 None
+
+    @property
+    def call(self) -> FinderCall:
+        """쓴 호출. 모두 실패했으면 마지막 호출."""
+        return self.calls[self.chosen if self.chosen is not None else -1]
+
+    @property
+    def evaluation(self) -> Evaluation | None:
+        return None if self.chosen is None else self.evaluations[self.chosen]
 
 
 def keyword_terms(db: Session, lesson_id: str) -> dict[str, list[str]]:
@@ -137,39 +151,58 @@ def prepare(
     )
 
 
-async def run(prepared: Prepared, finder: Finder, *, timeout: float = 8.0, retries: int = 1) -> Judged:
-    """찾는 LLM을 부르고 규칙으로 상태를 정합니다. DB는 쓰지 않습니다."""
-    call = await call_finder(finder, prepared.request, timeout=timeout, retries=retries)
-    evaluation = None
-    if call.response is not None:
-        evaluation = evaluate(
-            call.response, prepared.relations, prepared.statements, prepared.keyword_terms
+async def run(
+    prepared: Prepared, finder: Finder, *, timeout: float = 8.0, retries: int = 1, calls: int | None = None
+) -> Judged:
+    """찾는 LLM을 calls번 동시에 부르고, 규칙으로 정한 상태 중 가장 엄격한 것을 씁니다. DB는 쓰지 않습니다.
+
+    한 호출이 실패하면 성공한 호출의 판정을 씁니다. 가짜 찾는 LLM(단어 맞추기)은 늘 같은 답이라 한 번만 부릅니다.
+    """
+    if calls is None:
+        calls = 1 if isinstance(finder, KeywordFinder) else FINDER_CALLS
+    results = list(
+        await asyncio.gather(
+            *(call_finder(finder, prepared.request, timeout=timeout, retries=retries) for _ in range(calls))
         )
-    return Judged(prepared, call, evaluation)
+    )
+    evaluations = [
+        evaluate(c.response, prepared.relations, prepared.statements, prepared.keyword_terms)
+        if c.response is not None
+        else None
+        for c in results
+    ]
+    return Judged(prepared, results, evaluations, strictest(evaluations))
 
 
 def save(
     db: Session, judged: Judged, *, quiz_id: int, trigger: JudgementTrigger, finder: Finder
 ) -> Judgement:
-    """LLM 호출 기록과 판정을 저장합니다(commit은 부르는 쪽에서). 찾는 LLM이 실패했으면 기록만 남기고 FinderUnavailable."""
-    call = judged.call
-    response = call.response or {}
-    llm_call = LlmCall(
-        session_id=db.get(Quiz, quiz_id).session_id,
-        role=LlmRole.FINDER,
-        model=str(response.get("model") or getattr(finder, "model", "unknown")),
-        prompt_version=str(response.get("prompt_version") or getattr(finder, "prompt_version", "unknown")),
-        request=judged.prepared.request,
-        response=call.response if call.response is not None else {"error": call.error},
-        latency_ms=call.latency_ms,
-        status=call.status,
-        retry_count=call.retry_count,
-    )
-    db.add(llm_call)
+    """LLM 호출 기록과 판정을 저장합니다(commit은 부르는 쪽에서). 찾는 LLM이 실패했으면 기록만 남기고 FinderUnavailable.
+
+    동시에 부른 호출은 모두 llm_call에 남기고, 판정에 쓴 호출은 judgement.finder_call_id로 가리킵니다.
+    """
+    session_id = db.get(Quiz, quiz_id).session_id
+    llm_calls = []
+    for call in judged.calls:
+        response = call.response or {}
+        llm_call = LlmCall(
+            session_id=session_id,
+            role=LlmRole.FINDER,
+            model=str(response.get("model") or getattr(finder, "model", "unknown")),
+            prompt_version=str(response.get("prompt_version") or getattr(finder, "prompt_version", "unknown")),
+            request=judged.prepared.request,
+            response=call.response if call.response is not None else {"error": call.error},
+            latency_ms=call.latency_ms,
+            status=call.status,
+            retry_count=call.retry_count,
+        )
+        db.add(llm_call)
+        llm_calls.append(llm_call)
     db.flush()
 
     if judged.evaluation is None:
-        raise FinderUnavailable(call, llm_call.id)
+        raise FinderUnavailable(judged.call, llm_calls[-1].id)
+    used = llm_calls[judged.chosen]
 
     judgement = Judgement(
         quiz_id=quiz_id,
@@ -179,7 +212,7 @@ def save(
         state=judged.evaluation.state,
         evidence=judged.evaluation.evidence(),
         quote_verified=judged.evaluation.quote_verified,
-        finder_call_id=llm_call.id,
+        finder_call_id=used.id,
     )
     db.add(judgement)
     db.flush()
