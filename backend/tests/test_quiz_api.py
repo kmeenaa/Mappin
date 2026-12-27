@@ -540,7 +540,7 @@ def test_finder_failure_keeps_quiz_scheduled(client, db, quiz_setup, quiz_id):
     assert db.get(Quiz, quiz_id).status == QuizStatus.SCHEDULED
     calls = db.scalars(select(LlmCall).where(LlmCall.status == LlmCallStatus.ERROR,
                                              LlmCall.request["question"]["id"].astext.like("TQ%"))).all()
-    assert len(calls) == 4
+    assert len(calls) == 8  # 문항 4개 × 찾는 LLM 2번
     assert {c.session_id for c in calls} == {session.id}  # 수업을 지우면 실패한 호출 기록도 지워짐
 
 

@@ -414,3 +414,94 @@ def test_finder_input_carries_line_label_examples():
     assert muscle.as_finder_input()["examples"] == "움직여요, 당겨요"
     assert "examples" not in RelationInfo("R39", "입", "소화기관", "소속", "(이유 없어도 맞음)", "(상자에 넣어도 됨)").as_finder_input()
     assert "examples" not in MOVE.as_finder_input()
+
+# ── 찾는 LLM 두 번 부르기 (가장 엄격한 판정을 씀) ─────────────
+
+
+def _prepared(*texts: str):
+    from app.judging.service import Prepared
+
+    return Prepared("TQ1", [R["R1"]], _stmts(*texts), TERMS, None, {"question": {"id": "TQ1"}})
+
+
+def _answers(*outputs):
+    """부를 때마다 차례대로 답하는 가짜 찾는 LLM. Exception이면 그 호출은 실패."""
+    queue = list(outputs)
+
+    async def finder(request):
+        out = queue.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    return finder
+
+
+def _r1(relation=None, reason=None, wrong=None) -> dict:
+    return {"relations": [{"relation_id": "R1", "relation_quote": relation, "reason_quote": reason, "wrong_quote": wrong}]}
+
+
+TEXT = "메뚜기는 벼를 먹어. 메뚜기는 양분을 못 만들어서 그래."
+SAID_RELATION = _q("e1", "메뚜기는 벼를 먹어")
+SAID_REASON = _q("e1", "메뚜기는 양분을 못 만들어서 그래")
+
+
+def test_two_calls_use_the_strictest_judgement():
+    from app.judging.service import run
+
+    # 한 번은 이유까지 찾고(맞음), 한 번은 관계만 찾음(헷갈림) → 헷갈림
+    finder = _answers(_r1(SAID_RELATION, SAID_REASON), _r1(SAID_RELATION))
+    judged = asyncio.run(run(_prepared(TEXT), finder, calls=2, retries=0))
+    assert [e.state for e in judged.evaluations] == [JudgementState.CORRECT, JudgementState.CONFUSED]
+    assert judged.chosen == 1 and judged.evaluation.state == JudgementState.CONFUSED
+    assert len(judged.calls) == 2
+
+
+def test_two_calls_wrong_reading_beats_correct_reading():
+    from app.judging.service import run
+
+    # 틀린 말을 '관계를 말한 곳'으로 잘못 옮긴 호출이 있어도, 다른 호출이 틀린 말로 읽으면 틀림
+    finder = _answers(_r1(SAID_RELATION, SAID_REASON), _r1(wrong=SAID_RELATION))
+    judged = asyncio.run(run(_prepared(TEXT), finder, calls=2, retries=0))
+    assert judged.evaluation.state == JudgementState.WRONG
+
+
+def test_two_calls_use_the_successful_one_when_one_fails():
+    from app.judging.service import run
+
+    finder = _answers(RuntimeError("모델 서버 오류"), _r1(SAID_RELATION, SAID_REASON))
+    judged = asyncio.run(run(_prepared(TEXT), finder, calls=2, retries=0))
+    assert judged.evaluations[0] is None and judged.chosen == 1
+    assert judged.evaluation.state == JudgementState.CORRECT
+    assert judged.calls[0].status == LlmCallStatus.ERROR
+
+
+def test_two_calls_all_failing_has_no_evaluation():
+    from app.judging.service import run
+
+    finder = _answers(RuntimeError("a"), RuntimeError("b"))
+    judged = asyncio.run(run(_prepared(TEXT), finder, calls=2, retries=0))
+    assert judged.chosen is None and judged.evaluation is None
+    assert judged.call.status == LlmCallStatus.ERROR
+
+
+def test_keyword_finder_is_called_once():
+    from app.judging.finder import KeywordFinder
+    from app.judging.service import run
+
+    judged = asyncio.run(run(_prepared(TEXT), KeywordFinder({}, [])))
+    assert len(judged.calls) == 1
+
+
+def test_two_calls_are_both_logged_and_judgement_points_to_the_used_one(db, taught):
+    from app.judging.service import prepare, run, save
+
+    session, quiz = taught
+    prepared = prepare(db, session_id=session.id, question_id="TQ1")
+    finder = _answers(RuntimeError("모델 서버 오류"), {"relations": []})
+    judged = asyncio.run(run(prepared, finder, calls=2, retries=0))
+    judgement = save(db, judged, quiz_id=quiz.id, trigger=JudgementTrigger.PRE_JUDGE, finder=finder)
+    calls = db.scalars(select(LlmCall).where(LlmCall.session_id == session.id).order_by(LlmCall.id)).all()
+    assert [c.status for c in calls[-2:]] == [LlmCallStatus.ERROR, LlmCallStatus.OK]
+    assert judgement.finder_call_id == calls[-1].id
+
