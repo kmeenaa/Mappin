@@ -1,4 +1,4 @@
-import { freePosition, separateForLink } from "@/lib/rules/cardLayout";
+import { freePosition } from "@/lib/rules/cardLayout";
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { boxesAfterCardDrop } from "@/lib/rules/boxGeometry";
@@ -326,11 +326,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         return { kind: "duplicate", lineId: existing.id };
       }
       const lineId = crypto.randomUUID();
-      // 이은 두 카드가 가까우면 선 위의 말이 보이도록 뒤에 고른 카드를 100px 넘게 떨어뜨려 자동으로 정렬한다
-      const apart = separateForLink(board.cards, linkFrom, cardId);
+      // 선만 더하고 카드는 아이가 둔 자리에 그대로 둔다
       pushHistoryAndSet({
         ...board,
-        cards: apart ? board.cards.map((card) => (card.id === cardId ? { ...card, x: apart.x, y: apart.y } : card)) : board.cards,
         lines: [...board.lines, { id: lineId, from: linkFrom, to: cardId, label: null, direction: "forward" }],
       });
       set({ linkFrom: null });
