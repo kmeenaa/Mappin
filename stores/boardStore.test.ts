@@ -152,6 +152,20 @@ describe("useBoardStore", () => {
     expect(board.lines[0]).toMatchObject({ from: c1.id, to: c2.id, label: null });
   });
 
+  it("가까운 카드끼리 이어도 카드 자리는 그대로다", () => {
+    useBoardStore.getState().hydrate(makeSession());
+    useBoardStore.getState().addCard("뿌리");
+    useBoardStore.getState().addCard("줄기");
+    const [u1, u2] = useBoardStore.getState().unplacedCards;
+    useBoardStore.getState().placeCard(u1.id, 40, 50);
+    useBoardStore.getState().placeCard(u2.id, 190, 50); // "전체 놓기"의 옆자리
+    const before = useBoardStore.getState().board.cards;
+    useBoardStore.getState().startOrCompleteLink(u1.id);
+    useBoardStore.getState().startOrCompleteLink(u2.id);
+    expect(useBoardStore.getState().board.lines).toHaveLength(1);
+    expect(useBoardStore.getState().board.cards).toEqual(before);
+  });
+
   it("cancels linking when the same card is tapped twice", () => {
     useBoardStore.getState().hydrate(makeSession());
     useBoardStore.getState().addCard("뿌리");
