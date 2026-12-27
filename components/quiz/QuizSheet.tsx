@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { copy } from "@/content/copy";
+import { choiceNumber, copy } from "@/content/copy";
 import type { QuizItem } from "@/lib/types";
 
 const NOT_LEARNED = "모르겠어요";
-const CIRCLED = ["①", "②", "③", "④"];
 
 export type SheetItemState = "blank" | "thinking" | "shown";
 
@@ -53,7 +52,7 @@ function Answer({ view }: { view: SheetItemView }) {
       <div className="flex items-center gap-4 text-[14px] text-ink">
         {Object.entries(item.choices).map(([key, text]) => (
           <Picked key={key} on={item.aiAnswer === key}>
-            {CIRCLED[Number(key) - 1] ?? key} {text}
+            {choiceNumber(key)} {text}
           </Picked>
         ))}
         {note}

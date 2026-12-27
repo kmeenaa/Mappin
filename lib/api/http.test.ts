@@ -301,7 +301,7 @@ describe("httpApi", () => {
       const answer = result?.correctAnswer;
       return answer ? copy.quiz.reteach.correctAnswer(answer, choices?.[answer]) : null;
     });
-    expect(shown).toEqual(["정답: 1번 줄어든다", null, "정답: X"]);
+    expect(shown).toEqual(["정답: ① 줄어든다", null, "정답: X"]);
     expect(items[0].aiAnswer).toBe("2"); // 화면이 보기에서 고른 번호를 표시하는 데 쓴다
   });
 

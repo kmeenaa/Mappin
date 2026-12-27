@@ -3,6 +3,9 @@ import { withIeyo } from "@/lib/rules/korean";
 // 화면에 쓰는 모든 문구. 컴포넌트에는 문구를 직접 쓰지 않고 여기서 가져온다 (CLAUDE.md).
 // 따옴표 속 문구는 모두 임시 문구이며, 디자인이 정해지면 바뀐다 (docs/screens.md 3-4).
 
+// 객관식 보기 번호 "2"를 시험지와 같은 ②로 바꾼다.
+export const choiceNumber = (key: string) => ["①", "②", "③", "④"][Number(key) - 1] ?? key;
+
 export const copy = {
   nav: {
     backToStart: "처음으로",
@@ -789,8 +792,10 @@ export const copy = {
       hintButton: (left: number) => `힌트 보기 (${left}번 남음)`,
       viewBoard: "판서 보기",
       closeBoard: "닫기",
-      // 객관식은 번호와 보기 글을 함께(정답: 2번 근육), 나머지는 답만 보여준다
-      correctAnswer: (answer: string, choice?: string) => (choice ? `정답: ${answer}번 ${choice}` : `정답: ${answer}`),
+      choicesLabel: "보기",
+      choiceAnswer: (answer: string, choice: string) => `${choiceNumber(answer)} ${choice}`,
+      // 객관식은 번호와 보기 글을 함께(정답: ② 근육), 나머지는 답만 보여준다
+      correctAnswer: (answer: string, choice?: string) => (choice ? `정답: ${choiceNumber(answer)} ${choice}` : `정답: ${answer}`),
       askBackLine: (n: number) => `저 다 맞았어요! 근데 ${n}번은 왜 그런 거예요?`,
       askBackAck: "이제 알겠어요!",
     },
