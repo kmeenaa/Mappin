@@ -77,6 +77,48 @@ describe("useBoardStore", () => {
     expect(useBoardStore.getState().board.cards).toHaveLength(0);
   });
 
+  describe("되돌리기, 다시 하기와 카드 서랍", () => {
+    const store = () => useBoardStore.getState();
+    const onBoard = () => store().board.cards.map((card) => card.text);
+    const inDrawer = () => store().unplacedCards.map((card) => card.text);
+    function placeFirst(text: string) {
+      store().hydrate(makeSession());
+      store().addCard(text);
+      const cardId = store().unplacedCards[0].id;
+      store().placeCard(cardId, 0, 0);
+      return cardId;
+    }
+
+    it("칠판에 놓은 것을 되돌리면 카드가 서랍으로 돌아가고, 다시 하면 칠판에만 있다", () => {
+      placeFirst("뿌리");
+      store().addCard("줄기"); // 그 사이에 새로 쓴 카드도 사라지지 않는다
+      store().undo();
+      expect([onBoard(), inDrawer()]).toEqual([[], ["줄기", "뿌리"]]);
+      store().redo();
+      expect([onBoard(), inDrawer()]).toEqual([["뿌리"], ["줄기"]]);
+    });
+
+    it("칠판에서 뺀 것을 되돌리면 칠판에만 있고, 다시 하면 서랍에만 있다", () => {
+      store().removeFromBoard(placeFirst("뿌리"));
+      expect([onBoard(), inDrawer()]).toEqual([[], ["뿌리"]]);
+      store().undo();
+      expect([onBoard(), inDrawer()]).toEqual([["뿌리"], []]);
+      store().redo();
+      expect([onBoard(), inDrawer()]).toEqual([[], ["뿌리"]]);
+    });
+
+    it("아예 지운 카드는 되돌리면 칠판에 나오고, 다시 하면 서랍에도 남지 않는다", () => {
+      store().deleteCard(placeFirst("뿌리"));
+      store().undo();
+      expect([onBoard(), inDrawer()]).toEqual([["뿌리"], []]);
+      store().redo();
+      expect([onBoard(), inDrawer()]).toEqual([[], []]);
+      store().undo();
+      store().undo();
+      expect([onBoard(), inDrawer()]).toEqual([[], ["뿌리"]]);
+    });
+  });
+
   it("groups selected cards into a named box", () => {
     useBoardStore.getState().hydrate(makeSession());
     useBoardStore.getState().addCard("뿌리");
